@@ -115,6 +115,8 @@ CANVAS_HEIGHT =1080
 WINDOWED_SIZES ={"1920x1080":(1920 ,1080 ),"1280x720":(1280 ,720 )}
 FPS =60 
 FONT_PATH ="fonts/DynaPuff.ttf"
+SESSION_LOG_FONT_SIZE =20 
+SESSION_LOG_MIN_FONT_SIZE =12 
 
 WHITE =(255 ,255 ,255 )
 BLACK =(0 ,0 ,0 )
@@ -376,6 +378,18 @@ def format_total_time (seconds ):
     return f"{total //60 }m {total %60 }s"
 
 
+def fit_session_line (text ,max_w ,make_font ,max_size =SESSION_LOG_FONT_SIZE ,min_size =SESSION_LOG_MIN_FONT_SIZE ):
+    for size in range (max_size ,min_size -1 ,-1 ):
+        font =make_font (size )
+        if font .size (text )[0 ]<=max_w :
+            return font ,text 
+    font =make_font (min_size )
+    disp =text 
+    while disp and font .size (disp +"...")[0 ]>max_w :
+        disp =disp [:-1 ]
+    return font ,disp .rstrip ()+"..."
+
+
 def new_profile_uuid ():
     return os .urandom (16 ).hex ()
 
@@ -529,23 +543,6 @@ def is_answer_correct (risposta ,atteso ):
     return risposta ==atteso 
 
 
-def generate_addition_operands (pool_a ,pool_b ,reinforce_queue ,max_sum =None ):
-    if reinforce_queue and random .random ()<0.4 :
-        a ,b =reinforce_queue .popleft ()
-        return a ,b ,True
-    a =random .choice (pool_a )
-    b =random .choice (pool_b )
-    if max_sum is None :
-        return a ,b ,False
-    for _ in range (50 ):
-        if a +b <=max_sum :
-            return a ,b ,False
-        a =random .choice (pool_a )
-        b =random .choice (pool_b )
-    fallback_b =0 if 0 in pool_b else random .choice (pool_b )
-    return min (pool_a ,key =lambda x :abs (x -max_sum )),fallback_b,False
-
-
 def needs_carry (a ,b ):
     while a >0 or b >0 :
         if (a %10 +b %10 )>=10 :
@@ -564,7 +561,7 @@ def needs_borrow (a ,b ):
     return False
 
 
-def select_operands (pool_a ,pool_b ,reinforce_queue ,operation ,integer_result =True ,max_sum =None ,min_value =None ,max_value =None ,carry_prob =None ,borrow_prob =None ):
+def select_operands (pool_a ,pool_b ,reinforce_queue ,operation ,integer_result =True ,min_value =None ,max_value =None ,carry_prob =None ,borrow_prob =None ):
     need_carry =None
     if carry_prob is not None and operation =="addizione":
         need_carry =random .random ()<carry_prob
@@ -574,8 +571,6 @@ def select_operands (pool_a ,pool_b ,reinforce_queue ,operation ,integer_result 
     for _ in range (50 ):
         if operation =="divisione":
             a ,b ,from_queue =generate_division_operands (pool_a ,pool_b ,reinforce_queue ,integer_result )
-        elif operation =="addizione":
-            a ,b ,from_queue =generate_addition_operands (pool_a ,pool_b ,reinforce_queue ,max_sum )
         else :
             a ,b ,from_queue =generate_operands (pool_a ,pool_b ,reinforce_queue )
         if from_queue :
@@ -639,7 +634,7 @@ def generate_three_division_operands (pool_a ,pool_b ,reinforce_queue ,integer_r
     return min ((x for x in pool_a if x >0 ),default =1 ),1 ,1 ,False
 
 
-def select_three_operands (pool_a ,pool_b ,reinforce_queue ,operation ,integer_result =True ,max_sum =None ,min_value =None ,max_value =None ,carry_prob =None ,borrow_prob =None ,pool_c =None ):
+def select_three_operands (pool_a ,pool_b ,reinforce_queue ,operation ,integer_result =True ,min_value =None ,max_value =None ,carry_prob =None ,borrow_prob =None ,pool_c =None ):
     pool_c =pool_b if pool_c is None else pool_c 
     need_carry =None
     if carry_prob is not None and operation =="addizione":
@@ -674,12 +669,6 @@ def select_three_operands (pool_a ,pool_b ,reinforce_queue ,operation ,integer_r
             a ,b ,c ,from_queue =generate_three_division_operands (pool_a ,pool_b ,deque (),integer_result ,pool_c =pool_c )
             if from_queue :
                 return a ,b ,c ,False,True
-        elif operation =="addizione":
-            a =random .choice (pool_a )
-            b =random .choice (pool_b )
-            c =random .choice (pool_c )
-            if max_sum is not None and a +b +c >max_sum :
-                continue
         else :
             a =random .choice (pool_a )
             b =random .choice (pool_b )
@@ -694,13 +683,6 @@ def select_three_operands (pool_a ,pool_b ,reinforce_queue ,operation ,integer_r
         if need_borrow is not None and needs_borrow3 (a ,b ,c )!=need_borrow :
             continue
         return a ,b ,c ,False,False
-    if operation =="addizione"and max_sum is not None :
-        a =random .choice ([x for x in pool_a if x <=max_sum ]or [min (pool_a ,key =lambda x :abs (x -max_sum ))])
-        rest =max_sum -a
-        b =random .choice ([x for x in pool_b if x <=rest ]or [0 ])
-        rest =rest -b
-        c =random .choice ([x for x in pool_c if x <=rest ]or [0 ])
-        return a ,b ,c ,True,False
     a ,b ,c =random .choice (pool_a ),random .choice (pool_b ),random .choice (pool_c )
     return a ,b ,c ,True,False
 
@@ -780,9 +762,6 @@ def _mixed2_ok (cfg_map ,need_carry ,need_borrow ,a ,op ,b ,a_pool ,b_pool ):
     if op =="addizione":
         if need_carry is not None and needs_carry (a ,b )!=need_carry :
             return False
-        ms =cfg_map ["addizione"].get ("somma_massima")
-        if ms is not None and a +b >ms :
-            return False
     if op =="sottrazione":
         if need_borrow is not None and needs_borrow (a ,b )!=need_borrow :
             return False
@@ -796,10 +775,6 @@ def _mixed3_ok (cfg_map ,need_carry ,need_borrow ,a ,op1 ,b ,op2 ,c ,a_pool ,b_p
     lo ,hi =_mixed_bounds (cfg_map ,(op1 ,op2 ))
     if lo >hi or res <lo or res >hi :
         return False
-    if op1 ==op2 =="addizione":
-        ms =cfg_map ["addizione"].get ("somma_massima")
-        if ms is not None and a +b +c >ms :
-            return False
     for op ,left ,right ,_sr in steps :
         if op =="divisione":
             if right ==0 or left %right !=0 :
@@ -1064,7 +1039,7 @@ class Game :
         self .font_debug =pygame .font .Font (None ,22 )
         self .font_num =pygame .font .Font (resource_path (FONT_PATH ),42 )
         self .font_tiny =pygame .font .Font (resource_path (FONT_PATH ),26 )
-        self .font_log =pygame .font .Font (resource_path (FONT_PATH ),20 )
+        self .font_log =pygame .font .Font (resource_path (FONT_PATH ),SESSION_LOG_FONT_SIZE )
 
         self .load_resources ()
         self .setup_profiles ()
@@ -1157,12 +1132,6 @@ class Game :
             self .save_profile_config ()
         elif action =="initial_level_plus":
             self .set_initial_level (self .initial_level +1 )
-            self .save_profile_config ()
-        elif action =="somma_massima_minus":
-            self .config ["somma_massima"]=max (1 ,self .config ["somma_massima"]-1 )
-            self .save_profile_config ()
-        elif action =="somma_massima_plus":
-            self .config ["somma_massima"]=min (199 ,self .config ["somma_massima"]+1 )
             self .save_profile_config ()
         elif action =="risultato_minimo_minus":
             self .config ["risultato_minimo"]=max (-99 ,self .config ["risultato_minimo"]-1 )
@@ -1497,7 +1466,7 @@ class Game :
         self .story_idx =0 
         self .num_story_levels =sum (1 for e in self .story_entries if normalize_story_entry (e ) .get ("type")=="level")
 
-        self .version ="1.5.9"
+        self .version ="1.5.11"
 
         self .profiles =[]
         self .current_profile =""
@@ -1538,7 +1507,6 @@ class Game :
             "swap":True ,
             "timeout":15 ,
             }
-        self .config_by_operation ["addizione"]["somma_massima"]=10
         self .config_by_operation ["addizione"]["riporto"]=50
         self .config_by_operation ["sottrazione"]["prestito"]=50 
         self .config_by_operation ["divisione"]["risultato_intero"]=True 
@@ -1690,6 +1658,9 @@ class Game :
                         normed [k ]=normalize_operation_name (v )
                     else :
                         normed [k ]=v
+                for op in operation_key_list ():
+                    if isinstance (normed .get (op ),dict ):
+                        normed [op ]={k :v for k ,v in normed [op ].items ()if k !="somma_massima"}
                 self .reset_profile_config ()
                 candidate =self .profile_config_data ()
                 merged =dict (normed )
@@ -1737,7 +1708,7 @@ class Game :
                     self .config_by_operation [op ]["pool_c"]=normalize_pool_list (raw ["pool_c"],pool_len )
                 else :
                     self .config_by_operation [op ]["pool_c"]=list (self .config_by_operation [op ]["pool_b"])
-                self .config_by_operation [op ].update ({k :v for k ,v in raw .items ()if k not in ("pool_a","pool_b","pool_c")})
+                self .config_by_operation [op ].update ({k :v for k ,v in raw .items ()if k not in ("pool_a","pool_b","pool_c","somma_massima")})
             self .config_gender =data .get ("gender",data .get ("genere",self .config_gender ))
             self .config_story_operation =legacy_operation_name (data .get ("story_operation",data .get ("storia_operazione",self .config_story_operation )))
             self .auto_timeout =data .get ("auto_timeout",self .auto_timeout )
@@ -1808,7 +1779,6 @@ class Game :
                 self .config_by_operation [op ]["domande"]=data .get ("domande",self .config_by_operation [op ]["domande"])
                 self .config_by_operation [op ]["swap"]=data .get ("swap",self .config_by_operation [op ]["swap"])
                 self .config_by_operation [op ]["timeout"]=data .get ("timeout",self .config_by_operation [op ]["timeout"])
-            self .config_by_operation ["addizione"]["somma_massima"]=data .get ("somma_massima",self .config_by_operation ["addizione"]["somma_massima"])
             self .config_by_operation ["divisione"]["risultato_intero"]=data .get ("risultato_intero",self .config_by_operation ["divisione"]["risultato_intero"])
         self .config =self .config_by_operation [self .config_operation ]
         try :
@@ -2298,7 +2268,6 @@ class Game :
             self .operation =self .config_operation
             self .op1 =None
             self .op2 =None
-            self .max_sum =self .config .get ("somma_massima",10 )
             self .integer_result =self .config .get ("risultato_intero",True )
             if self .config_operation =="divisione":
                 self .integer_result =True 
@@ -2792,7 +2761,17 @@ class Game :
                     return a ,b ,fb
         else :
             for _ in range (20 ):
-                a ,b ,fb ,from_queue =select_operands (self .pool_a ,self .pool_b ,deque (),self .operation ,self .integer_result ,self .max_sum )
+                a ,b ,fb ,from_queue =select_operands (
+                self .pool_a ,
+                self .pool_b ,
+                deque () ,
+                self .operation ,
+                self .integer_result ,
+                min_value =self .config .get ("risultato_minimo",0 ),
+                max_value =self .config .get ("risultato_massimo",199 ),
+                carry_prob =self .config .get ("riporto",0 )/100 if self .operation =="addizione"else None ,
+                borrow_prob =self .config .get ("prestito",0 )/100 if self .operation =="sottrazione"else None ,
+                )
                 if (a ,b )!=prev :
                     return a ,b ,fb
         return a ,b ,fb 
@@ -2810,7 +2789,7 @@ class Game :
                     return a ,b ,c ,fb
         else :
             for _ in range (20 ):
-                a ,b ,c ,fb ,from_queue =select_three_operands (self .pool_a ,self .pool_b ,deque (),self .operation ,self .integer_result ,self .max_sum ,pool_c =self .pool_c ,min_value =self .config .get ("risultato_minimo",0 ),max_value =self .config .get ("risultato_massimo",199 ),carry_prob =self .config .get ("riporto",0 )/100 if self .operation =="addizione"else None ,borrow_prob =self .config .get ("prestito",0 )/100 if self .operation =="sottrazione"else None )
+                a ,b ,c ,fb ,from_queue =select_three_operands (self .pool_a ,self .pool_b ,deque (),self .operation ,self .integer_result ,pool_c =self .pool_c ,min_value =self .config .get ("risultato_minimo",0 ),max_value =self .config .get ("risultato_massimo",199 ),carry_prob =self .config .get ("riporto",0 )/100 if self .operation =="addizione"else None ,borrow_prob =self .config .get ("prestito",0 )/100 if self .operation =="sottrazione"else None )
                 if (a ,b ,c )!=prev :
                     return a ,b ,c ,fb
         return a ,b ,c ,fb 
@@ -2955,7 +2934,6 @@ class Game :
                 self .reinforcement_queue if allow_queue else deque () ,
                 self .operation ,
                 self .integer_result ,
-                self .max_sum ,
                 pool_c =self .pool_c ,
                 min_value =self .config .get ("risultato_minimo",0 ),
                 max_value =self .config .get ("risultato_massimo",199 ),
@@ -2969,7 +2947,6 @@ class Game :
                 self .reinforcement_queue if allow_queue else deque () ,
                 self .operation ,
                 self .integer_result ,
-                self .max_sum ,
                 min_value =self .config .get ("risultato_minimo",0 ),
                 max_value =self .config .get ("risultato_massimo",199 ),
                 carry_prob =self .config .get ("riporto",0 )/100 if self .operation =="addizione"else None ,
@@ -7152,14 +7129,16 @@ class Game :
             self .draw_text_shadow (self .font_medium ,"Ultime sessioni:",GOLD ,center =(CANVAS_WIDTH //2 ,y ))
             y +=51 
             max_w =CANVAS_WIDTH -100 
+            font_cache =getattr (self ,"_session_log_fonts",None )
+            if font_cache is None :
+                font_cache =self ._session_log_fonts ={}
+            def _session_font (size ):
+                if size not in font_cache :
+                    font_cache [size ]=self .font_log if size ==SESSION_LOG_FONT_SIZE else pygame .font .Font (resource_path (FONT_PATH ),size )
+                return font_cache [size ]
             for s in sessioni :
-                disp =s 
-                if self .font_log .size (disp )[0 ]>max_w and len (disp )>24 :
-                    disp =disp [:24 ]
-                    while self .font_log .size (disp )[0 ]>max_w and len (disp )>4 :
-                        disp =disp [:-1 ]
-                    disp =disp .rstrip ()+"..."
-                self .draw_text_shadow (self .font_log ,disp ,(180 ,180 ,180 ),center =(CANVAS_WIDTH //2 ,y ))
+                font ,disp =fit_session_line (s ,max_w ,_session_font ,SESSION_LOG_FONT_SIZE ,SESSION_LOG_MIN_FONT_SIZE )
+                self .draw_text_shadow (font ,disp ,(180 ,180 ,180 ),center =(CANVAS_WIDTH //2 ,y ))
                 y +=36 
 
         mx ,my =self ._mouse_pos ()

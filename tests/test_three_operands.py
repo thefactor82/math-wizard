@@ -34,10 +34,10 @@ def test_select_three_operands_respects_bounds_and_signs():
         for need in (False, True):
             prob = 1.0 if need else 0.0
             a, b, c, fb, fq = MODULE.select_three_operands(
-                pool_a, pool_b, deque(), "addizione", max_sum=15,
+                pool_a, pool_b, deque(), "addizione",
                 min_value=0, max_value=199, carry_prob=prob
             )
-            assert a + b + c <= 15
+            assert 0 <= a + b + c <= 199
             assert MODULE.needs_carry3(a, b, c) == need, (a, b, c)
         # sottrazione: risultato non negativo tramite risultato minimo e prestito rispettato
         for need in (False, True):
@@ -51,7 +51,7 @@ def test_select_three_operands_respects_bounds_and_signs():
         # moltiplicazione: risultato nel range
         a, b, c, fb, fq = MODULE.select_three_operands(
             pool_a, pool_b, deque(), "moltiplicazione", min_value=5,
-            max_value=90, max_sum=None
+            max_value=90
         )
         res = MODULE.calculate_result3(a, b, c, "moltiplicazione")
         assert 5 <= res <= 90
@@ -71,7 +71,7 @@ def test_select_three_operands_uses_pool_c_equal_to_pool_b_or_explicit():
     pool_b = list(range(5, 8))
     for _ in range(100):
         a, b, c, fb, fq = MODULE.select_three_operands(
-            pool_a, pool_b, deque(), "addizione", max_sum=30
+            pool_a, pool_b, deque(), "addizione"
         )
         assert c in pool_b
         assert a in pool_a
@@ -80,7 +80,7 @@ def test_select_three_operands_uses_pool_c_equal_to_pool_b_or_explicit():
     pool_c = list(range(11, 19))
     for _ in range(100):
         a, b, c, fb, fq = MODULE.select_three_operands(
-            pool_a, pool_b, deque(), "addizione", max_sum=30, pool_c=pool_c
+            pool_a, pool_b, deque(), "addizione", pool_c=pool_c
         )
         assert c in pool_c
         assert a in pool_a
@@ -186,7 +186,7 @@ def test_risultato_minimo_zero_mantiene_risultati_non_negativi():
 MIXED_CFG = {
     "moltiplicazione": {"risultato_minimo": 0, "risultato_massimo": 100,
                         "pool_a": list(range(0, 51)), "pool_b": list(range(1, 26)), "pool_c": list(range(1, 41))},
-    "addizione": {"risultato_minimo": 0, "risultato_massimo": 100, "somma_massima": 100, "riporto": 0,
+    "addizione": {"risultato_minimo": 0, "risultato_massimo": 100, "riporto": 0,
                   "pool_a": list(range(0, 51)), "pool_b": list(range(1, 26)), "pool_c": list(range(1, 41))},
     "sottrazione": {"risultato_minimo": -50, "risultato_massimo": 100, "prestito": 0,
                     "pool_a": list(range(0, 51)), "pool_b": list(range(1, 26)), "pool_c": list(range(1, 41))},
@@ -261,11 +261,11 @@ def test_select_mixed_pair_uses_only_selected_ops():
         assert op in ("sottrazione", "moltiplicazione")
 
 
-def test_select_mixed_triple_pure_add_respects_somma_massima():
+def test_select_mixed_triple_pure_add_respects_result_bounds():
     random.seed(23)
     pool = list(range(0, 10))
     cfg = dict(MIXED_CFG)
-    cfg["addizione"] = dict(cfg["addizione"], somma_massima=20,
+    cfg["addizione"] = dict(cfg["addizione"], risultato_massimo=20,
                             pool_a=pool, pool_b=pool, pool_c=pool)
     for _ in range(200):
         a, b, c, op1, op2, fb, fq = MODULE.select_mixed_triple(
@@ -280,7 +280,7 @@ def test_mixed_pair_uses_op_pools():
     cfg = {
         "moltiplicazione": {"risultato_minimo": 0, "risultato_massimo": 100000,
                             "pool_a": [5], "pool_b": [7]},
-        "addizione": {"risultato_minimo": 0, "risultato_massimo": 100000, "somma_massima": 100000,
+        "addizione": {"risultato_minimo": 0, "risultato_massimo": 100000,
                       "riporto": 0, "pool_a": [7], "pool_b": [2]},
     }
     seen = set()
@@ -296,7 +296,7 @@ def test_mixed_triple_operands_from_per_op_pools():
     cfg = {
         "moltiplicazione": {"risultato_minimo": 0, "risultato_massimo": 100000,
                             "pool_a": [2], "pool_b": [3], "pool_c": [4]},
-        "addizione": {"risultato_minimo": 0, "risultato_massimo": 100000, "somma_massima": 100000,
+        "addizione": {"risultato_minimo": 0, "risultato_massimo": 100000,
                       "riporto": 0, "pool_a": [10], "pool_b": [6], "pool_c": [1]},
     }
     expected = {
@@ -404,7 +404,7 @@ def _challenge_game(operation, total=50):
 
 def test_challenge_fallback_does_not_use_fixed_only_attributes():
     # il fallback per operands ripetuti deve usare i pool del livello Sfida,
-    # non gli attributi che esistono solo in modalita' fixed (max_sum, pool_a)
+    # non gli attributi che esistono solo in modalita' fixed (pool_a, config)
     for operation in ("moltiplicazione", "addizione", "sottrazione", "divisione"):
         game = _challenge_game(operation)
         assert not hasattr(game, "max_sum"), operation
