@@ -44,6 +44,7 @@ def _read_app_version():
 APP_VERSION = _read_app_version()
 
 target_arch = os.environ.get('TARGET_ARCH') or platform.machine()
+spec_dir = globals().get('SPECPATH', os.getcwd())
 
 a = Analysis(
     ['math-wizard.py'],
@@ -53,7 +54,7 @@ a = Analysis(
     hiddenimports=[],
     hookspath=[],
     hooksconfig={},
-    runtime_hooks=[],
+    runtime_hooks=[os.path.join(spec_dir, 'runtime_log_hook.py')],
     excludes=[],
     noarchive=False,
     optimize=0,

@@ -1,0 +1,56 @@
+import importlib.util
+import os
+import sys
+from pathlib import Path
+
+MODULE_PATH = Path(__file__).resolve().parents[1] / "math-wizard.py"
+SPEC = importlib.util.spec_from_file_location("mathwizard_logging", MODULE_PATH)
+MW = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(MW)
+
+
+def test_resolve_log_file_on_frozen_macos_uses_writable_user_dir(tmp_path, monkeypatch):
+    monkeypatch.setattr(MW.sys, "frozen", True, raising=False)
+    monkeypatch.setattr(MW.sys, "platform", "darwin")
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
+
+    log = Path(MW.resolve_log_file())
+
+    assert log == tmp_path / "Library" / "Application Support" / "MathWizard" / "mathwizard.log"
+    assert log.exists()
+
+
+def test_install_exception_logging_logs_traceback_and_keeps_default_hook(tmp_path, monkeypatch):
+    log = tmp_path / "startup.log"
+    monkeypatch.setattr(MW, "LOG_FILE", str(log))
+    seen = []
+    monkeypatch.setattr(MW.sys, "excepthook", lambda *args: seen.append(args))
+
+    MW.install_exception_logging()
+    try:
+        raise RuntimeError("boot boom")
+    except RuntimeError:
+        exc_type, exc_value, exc_tb = sys.exc_info()
+        MW.sys.excepthook(exc_type, exc_value, exc_tb)
+
+    content = log.read_text(encoding="utf-8")
+    assert "RuntimeError: boot boom" in content
+    assert "Eccezione non gestita" in content
+    assert len(seen) == 1
+
+    MW.sys.excepthook(SystemExit, SystemExit(0), None)
+    assert content == log.read_text(encoding="utf-8")
+    assert len(seen) == 2
+
+
+def test_runtime_hook_logs_startup(tmp_path, monkeypatch):
+    hook_path = MODULE_PATH.parent / "runtime_log_hook.py"
+    hook_spec = importlib.util.spec_from_file_location("mw_runtime_hook", hook_path)
+    hook = importlib.util.module_from_spec(hook_spec)
+    monkeypatch.setattr(sys, "executable", str(tmp_path / "MathWizard"))
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    hook_spec.loader.exec_module(hook)
+
+    content = Path(hook.LOG_FILE).read_text(encoding="utf-8")
+    assert "Avvio bundle Math Wizard" in content

@@ -8,7 +8,9 @@ import math
 import webbrowser 
 import shutil 
 import ssl 
+import tempfile 
 import threading 
+import traceback 
 import urllib .request 
 from datetime import datetime 
 from collections import deque 
@@ -32,7 +34,22 @@ def app_base_dir ():
 def data_path (relative ):
     return os .path .join (app_base_dir (),relative )
 
-LOG_FILE =data_path ("mathwizard.log")
+def resolve_log_file ():
+    if getattr (sys ,"frozen",False )and sys .platform =="darwin":
+        primary =os .path .join (os .path .expanduser ("~"),"Library","Application Support","MathWizard","mathwizard.log")
+    else :
+        primary =data_path ("mathwizard.log")
+    for cand in (primary ,os .path .join (tempfile .gettempdir (),"mathwizard.log")):
+        try :
+            os .makedirs (os .path .dirname (cand ),exist_ok =True )
+            with open (cand ,"a",encoding ="utf-8" )as f :
+                pass
+            return cand
+        except OSError :
+            continue
+    return primary
+
+LOG_FILE =resolve_log_file ()
 LOG_MAX_BYTES =512 *1024
 
 def log_message (text ):
@@ -48,6 +65,17 @@ def log_message (text ):
             f .write (f"[{stamp }] {text }\n" )
     except Exception :
         pass
+
+def install_exception_logging ():
+    default_hook =sys .excepthook
+    def _excepthook (exc_type ,exc_value ,exc_tb ):
+        if not issubclass (exc_type ,(SystemExit ,KeyboardInterrupt )):
+            log_message ("Eccezione non gestita:\n"+"".join (traceback .format_exception (exc_type ,exc_value ,exc_tb )))
+        default_hook (exc_type ,exc_value ,exc_tb )
+    sys .excepthook =_excepthook
+    def _thread_excepthook (args ):
+        log_message ("Eccezione non gestita in thread:\n"+"".join (traceback .format_exception (args .exc_type ,args .exc_value ,args .exc_traceback )))
+    threading .excepthook =_thread_excepthook
 
 def resolve_profiles_dir ():
     candidates =[os .path .join (app_base_dir (),"profiles")]
@@ -1466,7 +1494,7 @@ class Game :
         self .story_idx =0 
         self .num_story_levels =sum (1 for e in self .story_entries if normalize_story_entry (e ) .get ("type")=="level")
 
-        self .version ="1.5.11"
+        self .version ="1.5.12"
 
         self .profiles =[]
         self .current_profile =""
@@ -7233,5 +7261,8 @@ class Game :
         sys .exit ()
 
 if __name__ =="__main__":
+    install_exception_logging ()
+    log_message (f"Avvio Math Wizard | platform={sys .platform } | frozen={getattr (sys ,'frozen',False )} | log={LOG_FILE }")
     g =Game ()
+    log_message (f"Math Wizard v{g .version } pronto")
     g .run ()

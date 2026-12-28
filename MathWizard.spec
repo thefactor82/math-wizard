@@ -86,6 +86,8 @@ for cand in ('MathWizard.ico', os.path.join('graphics', 'misc', 'icon.ico')):
         icon = [cand]
         break
 
+spec_dir = globals().get('SPECPATH', os.getcwd())
+
 a = Analysis(
     ['math-wizard.py'],
     pathex=[],
@@ -94,7 +96,7 @@ a = Analysis(
     hiddenimports=[],
     hookspath=[],
     hooksconfig={},
-    runtime_hooks=[],
+    runtime_hooks=[os.path.join(spec_dir, 'runtime_log_hook.py')],
     excludes=[],
     noarchive=False,
     optimize=0,
