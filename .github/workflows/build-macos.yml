@@ -21,7 +21,7 @@ jobs:
       matrix:
         include:
           - arch: arm64
-            runner: macos-14
+            runner: macos-15
             zip: MathWizard-macOS-arm64.zip
           - arch: x86_64
             runner: macos-15-intel
