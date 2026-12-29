@@ -154,6 +154,7 @@ OPTION_TOOLTIPS ={
 "mixed_ops":"Permette di richiedere operazioni con altri segni mischiate a quello scelto in precedenza.",
 "inequalities":"Al posto del risultato mostra un confronto con < o >, a cui rispondere con Vero o Falso.",
 "sfida_domande":"Determina quante domande proporre per la sfida",
+"riduzione_timeout":"Se le risposte di un livello sono sufficientemente rapide, riduci di un secondo il timeout per il livello successivo",
 }
 LEADERBOARD_VISIBLE_ROWS =10
 LEADERBOARD_PANE_W =1280
@@ -1576,7 +1577,7 @@ class Game :
         self .story_idx =0 
         self .num_story_levels =sum (1 for e in self .story_entries if normalize_story_entry (e ) .get ("type")=="level")
 
-        self .version ="1.5.16"
+        self .version ="1.5.17"
 
         self .profiles =[]
         self .current_profile =""
@@ -1626,6 +1627,7 @@ class Game :
             self .config_by_operation[op]["risultato_massimo"] = 100
         self .config =self .config_by_operation [self .config_operation ]
         self .auto_timeout =15 
+        self .story_timeout_reduction =True 
         self .initial_level =1 
         self .initial_level_by_op ={"moltiplicazione":1 ,"addizione":1 ,"sottrazione":1 ,"divisione":1 }
         self .difficulty_position_by_op ={"moltiplicazione":0 ,"addizione":0 ,"sottrazione":0 ,"divisione":6 }
@@ -1693,6 +1695,7 @@ class Game :
         "gender":self .config_gender ,
         "story_operation":normalize_operation_name (self .config_story_operation ),
         "auto_timeout":self .auto_timeout ,
+        "story_timeout_reduction":bool (self .story_timeout_reduction ),
         "initial_level":self .initial_level ,
         "initial_level_by_op":{normalize_operation_name (k ):int (v )for k ,v in self .initial_level_by_op .items ()},
         "difficulty_position":self .difficulty_position ,
@@ -1890,6 +1893,7 @@ class Game :
                 self .config_by_operation [op ]["swap"]=data .get ("swap",self .config_by_operation [op ]["swap"])
                 self .config_by_operation [op ]["timeout"]=data .get ("timeout",self .config_by_operation [op ]["timeout"])
             self .config_by_operation ["divisione"]["risultato_intero"]=data .get ("risultato_intero",self .config_by_operation ["divisione"]["risultato_intero"])
+        self .story_timeout_reduction =bool (data .get ("story_timeout_reduction",True ))
         self .config =self .config_by_operation [self .config_operation ]
         try :
             pygame .mixer .music .set_volume (self .music_volume /100 )
@@ -3806,8 +3810,13 @@ class Game :
                         self ._opts_hold =("auto_timeout_plus",pygame .time .get_ticks ())
                         self ._opts_last_repeat =0
                     self .save_profile_config ()
+                # Riduzione timeout
+                if getattr (self ,'story_timeout_reduction_rect',None )and self .story_timeout_reduction_rect .collidepoint (mx ,my ):
+                    self .story_timeout_reduction =not getattr (self ,'story_timeout_reduction',True )
+                    self .save_profile_config ()
+                    return
                             # CONFERMA
-                if CANVAS_WIDTH //2 -165 <=mx <=CANVAS_WIDTH //2 +165 and 717 <=my <=786 :
+                if getattr (self ,'auto_confirm_rect',None )and self .auto_confirm_rect .inflate (6 ,6 ).collidepoint (mx ,my ):
                     self .save_profile_config ()
                     self .mode ="auto"
                     self ._start_after_config ()
@@ -5569,9 +5578,29 @@ class Game :
         t_surf =self ._render_cached (self .font_tiny ,str (self .auto_timeout ),WHITE )
         self .screen .blit (t_surf ,t_surf .get_rect (center =(sx +lw +vw //2 ,y +25 )))
 
+        # Riduzione timeout
+        y =690
+        label_rt =self ._render_cached (self .font_tiny ,"Riduzione timeout",WHITE )
+        rect =label_rt .get_rect (midleft =(120 ,y +27 ))
+        self .screen .blit (label_rt ,rect )
+        self ._tooltip_add ("riduzione_timeout","Riduzione timeout",rect )
+        toggle_rect =pygame .Rect (540 ,y ,279 ,54 )
+        self .story_timeout_reduction_rect =toggle_rect
+        self ._tooltip_add ("riduzione_timeout","Riduzione timeout",toggle_rect )
+        on =bool (getattr (self ,"story_timeout_reduction",True ))
+        hover_tog =toggle_rect .collidepoint (mx ,my )
+        bg_tog =(SEL_BLUE if hover_tog else (100 ,150 ,220 ))if on else ((80 ,80 ,90 )if hover_tog else (60 ,60 ,70 ))
+        pygame .draw .rect (self .screen ,bg_tog ,toggle_rect ,border_radius =9 )
+        if hover_tog :
+            pygame .draw .rect (self .screen ,GOLD ,toggle_rect ,2 ,border_radius =9 )
+        val_txt ="ON"if on else "OFF"
+        val_surf =self ._render_cached (self .font_tiny ,val_txt ,WHITE )
+        self .screen .blit (val_surf ,val_surf .get_rect (center =(679 ,y +27 )))
+
             # CONFERMA
-        y_conf =710
+        y_conf =800
         conf_rect =pygame .Rect (CANVAS_WIDTH //2 -165 ,y_conf ,330 ,69 )
+        self .auto_confirm_rect =conf_rect
         hover_conf =conf_rect .collidepoint (mx ,my )
         bg_conf =(50 ,140 ,50 )if hover_conf else (40 ,120 ,40 )
         if hover_conf :
@@ -6720,6 +6749,8 @@ class Game :
         # True se, al termine di questo livello, il timeout va abbassato di 1s.
         # Condivisa da disegno e avanzamento per tenere allineati messaggio ed effetto.
         if self .tutorial_active or self .is_last_story_level ():
+            return False 
+        if not getattr (self ,"story_timeout_reduction",True ):
             return False 
         if self .timeout_limit <=MIN_STORY_TIMEOUT :
             return False 
