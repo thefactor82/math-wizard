@@ -34,47 +34,73 @@ def app_base_dir ():
 def data_path (relative ):
     return os .path .join (app_base_dir (),relative )
 
-def resolve_log_file ():
+def _write_log_file (path ,text ):
+    if os .path .exists (path )and os .path .getsize (path )>LOG_MAX_BYTES :
+        try :
+            os .replace (path ,path +".old" )
+        except OSError :
+            pass
+    with open (path ,"a",encoding ="utf-8" )as f :
+        f .write (text )
+
+def resolve_log_files ():
     if getattr (sys ,"frozen",False )and sys .platform =="darwin":
-        primary =os .path .join (os .path .expanduser ("~"),"Library","Application Support","MathWizard","mathwizard.log")
+        home =os .path .expanduser ("~")
+        candidates =[
+            os .path .join (home ,"Library","Application Support","MathWizard","mathwizard.log"),
+            os .path .join (home ,"Library","Logs","MathWizard","mathwizard.log"),
+            os .path .join (app_base_dir (),"mathwizard.log"),
+        ]
     else :
-        primary =data_path ("mathwizard.log")
-    for cand in (primary ,os .path .join (tempfile .gettempdir (),"mathwizard.log")):
+        candidates =[data_path ("mathwizard.log")]
+    candidates .append (os .path .join (tempfile .gettempdir (),"mathwizard.log"))
+    paths =[]
+    for cand in candidates :
+        if cand in paths :
+            continue
         try :
             os .makedirs (os .path .dirname (cand ),exist_ok =True )
             with open (cand ,"a",encoding ="utf-8" )as f :
                 pass
-            return cand
+            paths .append (cand)
         except OSError :
             continue
-    return primary
+    return paths or [candidates [0]]
 
-LOG_FILE =resolve_log_file ()
+def resolve_log_file ():
+    return resolve_log_files ()[0]
+
+LOG_FILES =resolve_log_files ()
+LOG_FILE =LOG_FILES [0]
 LOG_MAX_BYTES =512 *1024
 
 def log_message (text ):
     # log generico del gioco: mai far esplodere il gioco per un problema di log
     try :
-        if os .path .exists (LOG_FILE )and os .path .getsize (LOG_FILE )>LOG_MAX_BYTES :
-            try :
-                os .replace (LOG_FILE ,LOG_FILE +".old" )
-            except OSError :
-                pass
         stamp =datetime .now ().strftime ("%Y-%m-%d %H:%M:%S" )
-        with open (LOG_FILE ,"a",encoding ="utf-8" )as f :
-            f .write (f"[{stamp }] {text }\n" )
+        _write_log_file (LOG_FILE ,f"[{stamp }] {text }\n" )
     except Exception :
         pass
+
+def log_critical (text ):
+    # log di avvio/crash: scritto su tutti i percorsi disponibili
+    stamp =datetime .now ().strftime ("%Y-%m-%d %H:%M:%S" )
+    line =f"[{stamp }] {text }\n"
+    for path in list (dict .fromkeys (LOG_FILES +[LOG_FILE])):
+        try :
+            _write_log_file (path ,line )
+        except Exception :
+            pass
 
 def install_exception_logging ():
     default_hook =sys .excepthook
     def _excepthook (exc_type ,exc_value ,exc_tb ):
         if not issubclass (exc_type ,(SystemExit ,KeyboardInterrupt )):
-            log_message ("Eccezione non gestita:\n"+"".join (traceback .format_exception (exc_type ,exc_value ,exc_tb )))
+            log_critical ("Eccezione non gestita:\n"+"".join (traceback .format_exception (exc_type ,exc_value ,exc_tb )))
         default_hook (exc_type ,exc_value ,exc_tb )
     sys .excepthook =_excepthook
     def _thread_excepthook (args ):
-        log_message ("Eccezione non gestita in thread:\n"+"".join (traceback .format_exception (args .exc_type ,args .exc_value ,args .exc_traceback )))
+        log_critical ("Eccezione non gestita in thread:\n"+"".join (traceback .format_exception (args .exc_type ,args .exc_value ,args .exc_traceback )))
     threading .excepthook =_thread_excepthook
 
 def resolve_profiles_dir ():
@@ -1007,7 +1033,12 @@ class Game :
             pygame .display .set_icon (icon )
         except (pygame .error ,OSError ):
             pass 
-        self ._display =pygame .display .set_mode ((0 ,0 ),pygame .FULLSCREEN )
+        try :
+            self ._display =pygame .display .set_mode ((0 ,0 ),pygame .FULLSCREEN )
+        except pygame .error :
+            log_critical ("Fullscreen non disponibile, avvio in finestra:\n"+"".join (traceback .format_exc ()))
+            self .fullscreen =False
+            self ._display =pygame .display .set_mode ((1920 ,1080 ))
         self ._monitor_w ,self ._monitor_h =self ._display .get_size ()
         self .screen =self ._make_canvas ()
         self ._overlay =pygame .Surface ((CANVAS_WIDTH ,CANVAS_HEIGHT ))
@@ -1389,7 +1420,12 @@ class Game :
 
     def _apply_display_mode (self ):
         if self .fullscreen :
-            self ._display =pygame .display .set_mode ((0 ,0 ),pygame .FULLSCREEN )
+            try :
+                self ._display =pygame .display .set_mode ((0 ,0 ),pygame .FULLSCREEN )
+            except pygame .error :
+                log_critical ("Fullscreen non disponibile, avvio in finestra:\n"+"".join (traceback .format_exc ()))
+                self .fullscreen =False
+                self ._display =pygame .display .set_mode ((1920 ,1080 ))
             self ._monitor_w ,self ._monitor_h =self ._display .get_size ()
         else :
             w ,h =WINDOWED_SIZES .get (self .window_mode ,(CANVAS_WIDTH ,CANVAS_HEIGHT ))
@@ -1494,7 +1530,7 @@ class Game :
         self .story_idx =0 
         self .num_story_levels =sum (1 for e in self .story_entries if normalize_story_entry (e ) .get ("type")=="level")
 
-        self .version ="1.5.12"
+        self .version ="1.5.13"
 
         self .profiles =[]
         self .current_profile =""
@@ -4718,12 +4754,29 @@ class Game :
                 self .draw_gameover ()
 
         size =(self ._fit_w ,self ._fit_h )
-        if self ._scaled is None or self ._scaled .get_size ()!=size :
-            self ._scaled =pygame .Surface (size ).convert ()
-        pygame .transform .scale (self .screen ,size ,self ._scaled )
+        scaled =self ._ensure_scaled_surface (size )
+        try :
+            pygame .transform .scale (self .screen ,size ,scaled )
+        except ValueError :
+            scaled =pygame .transform .scale (self .screen ,size )
         self ._display .fill ((0 ,0 ,0 ))
-        self ._display .blit (self ._scaled ,(self ._fit_x ,self ._fit_y ))
+        self ._display .blit (scaled ,(self ._fit_x ,self ._fit_y ))
         pygame .display .flip ()
+
+    def _ensure_scaled_surface (self ,size ):
+        # la destinazione deve avere lo stesso formato pixel del canvas: su macOS
+        # il canvas e' a 24 bit mentre il display e' a 32 bit, e convert() crea
+        # una superficie incompatibile con pygame.transform.scale(..., dest)
+        src =self .screen
+        if (self ._scaled is not None and self ._scaled .get_size ()==size
+                and self ._scaled .get_masks ()==src .get_masks ()):
+            return self ._scaled
+        try :
+            dst =pygame .Surface (size ,0 ,src .get_bitsize (),src .get_masks ())
+        except (pygame .error ,ValueError ):
+            dst =pygame .Surface (size ).convert ()
+        self ._scaled =dst
+        return dst
 
     def _render_cached (self ,font ,text ,color ):
         key =(id (font ),text ,color )
@@ -7262,7 +7315,13 @@ class Game :
 
 if __name__ =="__main__":
     install_exception_logging ()
-    log_message (f"Avvio Math Wizard | platform={sys .platform } | frozen={getattr (sys ,'frozen',False )} | log={LOG_FILE }")
-    g =Game ()
-    log_message (f"Math Wizard v{g .version } pronto")
-    g .run ()
+    log_critical (f"Avvio Math Wizard | platform={sys .platform } | frozen={getattr (sys ,'frozen',False )} | log={LOG_FILES }")
+    try :
+        g =Game ()
+        log_critical (f"Math Wizard v{g .version } pronto")
+        g .run ()
+    except (SystemExit ,KeyboardInterrupt ):
+        raise
+    except BaseException :
+        log_critical ("Errore fatale:\n"+"".join (traceback .format_exc ()))
+        raise
