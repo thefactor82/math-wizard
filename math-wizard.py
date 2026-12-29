@@ -171,6 +171,8 @@ FPS =60
 FONT_PATH ="fonts/DynaPuff.ttf"
 SESSION_LOG_FONT_SIZE =20 
 SESSION_LOG_MIN_FONT_SIZE =12 
+SESSION_LOG_HEADERS =("Data/Ora","Modalità","Operazione","C/S","Dom./Liv.","T. medio","T. tot.","Dettagli","Errori")
+SESSION_LOG_COL_RATIOS =(0.12 ,0.085 ,0.135 ,0.06 ,0.09 ,0.075 ,0.075 ,0.19 ,0.17 )
 
 WHITE =(255 ,255 ,255 )
 BLACK =(0 ,0 ,0 )
@@ -443,6 +445,49 @@ def fit_session_line (text ,max_w ,make_font ,max_size =SESSION_LOG_FONT_SIZE ,m
     while disp and font .size (disp +"...")[0 ]>max_w :
         disp =disp [:-1 ]
     return font ,disp .rstrip ()+"..."
+
+
+def parse_session_line (line ):
+    parts =[p .strip ()for p in str (line ).split (" | ")if p .strip ()]
+    fields ={h :""for h in SESSION_LOG_HEADERS }
+    if parts :
+        fields ["Data/Ora"]=parts [0 ]
+    if len (parts )>1 :
+        fields ["Modalità"]=parts [1 ]
+    if len (parts )>2 :
+        fields ["Operazione"]=parts [2 ]
+    correct =wrong =""
+    details =[]
+    for part in parts [3 :]:
+        if ": "not in part :
+            details .append (part )
+            continue
+        key ,val =part .split (": ",1 )
+        key ,val =key .strip (),val .strip ()
+        if key =="Corrette":
+            correct =val
+        elif key =="Sbagliate":
+            wrong =val
+        elif key =="Domande":
+            fields ["Dom./Liv."]=val
+        elif key =="Livello":
+            if not fields ["Dom./Liv."]:
+                fields ["Dom./Liv."]=val
+            else :
+                details .append (f"Liv: {val }")
+        elif key =="Tempo medio":
+            fields ["T. medio"]=val
+        elif key =="Tempo totale":
+            fields ["T. tot."]=val
+        elif key =="Errori":
+            fields ["Errori"]=val
+        else :
+            details .append (f"{key }: {val }")
+    if correct or wrong :
+        fields ["C/S"]=f"{correct or '0'}/{wrong or '0'}"
+    if details :
+        fields ["Dettagli"]=" | ".join (details )
+    return fields
 
 
 def new_profile_uuid ():
@@ -1531,7 +1576,7 @@ class Game :
         self .story_idx =0 
         self .num_story_levels =sum (1 for e in self .story_entries if normalize_story_entry (e ) .get ("type")=="level")
 
-        self .version ="1.5.14"
+        self .version ="1.5.15"
 
         self .profiles =[]
         self .current_profile =""
@@ -7343,31 +7388,63 @@ class Game :
         self .screen .blit (overlay ,(0 ,0 ))
 
         title =self ._render_cached (self .font_large ,"LOG SESSIONI",GOLD )
-        self .screen .blit (title ,title .get_rect (center =(CANVAS_WIDTH //2 ,95 )))
+        self .screen .blit (title ,title .get_rect (center =(CANVAS_WIDTH //2 ,60 )))
         sub =self ._render_cached (self .font_small ,f"Profilo: {self .current_profile }",GRAY )
-        self .screen .blit (sub ,sub .get_rect (center =(CANVAS_WIDTH //2 ,160 )))
+        self .screen .blit (sub ,sub .get_rect (center =(CANVAS_WIDTH //2 ,118 )))
 
         sessioni =self .load_sessions (limit =None )
-        top_y =215
+        pane_x =40
+        pane_w =CANVAS_WIDTH -80
+        pane_top =184
+        header_h =44
+        row_h =42
+        rows_top =pane_top +header_h +8
         bottom_y =CANVAS_HEIGHT -115
-        row_h =40
-        visible =max (1 ,(bottom_y -top_y )//row_h )
+        visible =max (1 ,(bottom_y -rows_top )//row_h )
+        pane_bottom =rows_top +visible *row_h
         offset =max (0 ,min (getattr (self ,"_session_log_offset",0 ),max (0 ,len (sessioni )-visible )))
         self ._session_log_offset =offset
-        max_w =CANVAS_WIDTH -140
+
+        col_xs =[]
+        acc =pane_x
+        for ratio in SESSION_LOG_COL_RATIOS :
+            col_xs .append (acc )
+            acc +=int (pane_w *ratio )
+
+        for i ,h in enumerate (SESSION_LOG_HEADERS ):
+            surf =self ._render_cached (self .font_tiny ,h ,GOLD )
+            self .screen .blit (surf ,surf .get_rect (midleft =(col_xs [i ]+14 ,pane_top +header_h //2 )))
+        line_y =pane_top +header_h
+        pygame .draw .line (self .screen ,GOLD ,(pane_x +12 ,line_y ),(pane_x +pane_w -12 ,line_y ),2 )
+
+        if offset >0 :
+            up =self ._render_cached (self .font_small ,"Su / rotella: più recenti",GOLD )
+            self .screen .blit (up ,up .get_rect (midleft =(pane_x +20 ,pane_top -22 )))
+        if offset +visible <len (sessioni ):
+            down =self ._render_cached (self .font_small ,"Giù / rotella: meno recenti",GOLD )
+            self .screen .blit (down ,down .get_rect (midleft =(pane_x +20 ,pane_bottom +18 )))
 
         if not sessioni :
-            self .draw_text_shadow (self .font_medium ,"Nessuna sessione registrata",GRAY ,center =(CANVAS_WIDTH //2 ,(top_y +bottom_y )//2 ))
+            self .draw_text_shadow (self .font_medium ,"Nessuna sessione registrata",GRAY ,center =(CANVAS_WIDTH //2 ,(rows_top +pane_bottom )//2 ))
         else :
             for row ,s in enumerate (sessioni [offset :offset +visible ]):
-                font ,disp =fit_session_line (s ,max_w ,self ._session_log_font ,SESSION_LOG_FONT_SIZE ,SESSION_LOG_MIN_FONT_SIZE )
-                self .draw_text_shadow (font ,disp ,(180 ,180 ,180 ),center =(CANVAS_WIDTH //2 ,top_y +row *row_h ))
-            if offset >0 :
-                up =self ._render_cached (self .font_small ,"Su / Rotella: piu' recenti",GOLD )
-                self .screen .blit (up ,up .get_rect (midleft =(80 ,top_y -22 )))
-            if offset +visible <len (sessioni ):
-                down =self ._render_cached (self .font_small ,"Giu' / Rotella: precedenti",GOLD )
-                self .screen .blit (down ,down .get_rect (midleft =(80 ,bottom_y +6 )))
+                y =rows_top +row *row_h
+                row_rect =pygame .Rect (pane_x +12 ,y ,pane_w -24 ,row_h -6 )
+                pygame .draw .rect (self .screen ,(40 ,40 ,50 )if (offset +row )%2 ==0 else (48 ,48 ,60 ),row_rect ,border_radius =6 )
+                fields =parse_session_line (s )
+                for i ,h in enumerate (SESSION_LOG_HEADERS ):
+                    col_w =int (pane_w *SESSION_LOG_COL_RATIOS [i ])-(44 if i ==len (SESSION_LOG_HEADERS )-1 else 24 )
+                    val =fields [h ]
+                    font ,disp =fit_session_line (val ,col_w ,self ._session_log_font ,SESSION_LOG_FONT_SIZE ,SESSION_LOG_MIN_FONT_SIZE )
+                    col =GOLD if h =="C/S"else (180 ,180 ,180 )
+                    surf =self ._render_cached (font ,disp ,col )
+                    self .screen .blit (surf ,surf .get_rect (midleft =(col_xs [i ]+14 ,y +row_h //2 -3 )))
+            if len (sessioni )>visible :
+                track_h =pane_bottom -rows_top
+                bar_h =max (30 ,track_h *visible //len (sessioni ))
+                bar_y =rows_top +(track_h -bar_h )*offset //max (1 ,len (sessioni )-visible )
+                pygame .draw .rect (self .screen ,(70 ,70 ,85 ),(pane_x +pane_w -16 ,rows_top ,8 ,track_h ),border_radius =4 )
+                pygame .draw .rect (self .screen ,GOLD ,(pane_x +pane_w -16 ,bar_y ,8 ,bar_h ),border_radius =4 )
 
         back_txt =self ._render_cached (self .font_small ,"Indietro",WHITE )
         back_rect =back_txt .get_rect (center =(CANVAS_WIDTH //2 ,CANVAS_HEIGHT -35 ))

@@ -8,3 +8,4 @@
 
 ### 🚀 Novità
 - Log Sessioni (v1.5.14): dalle Opzioni il nuovo pulsante "Log Sessioni" (o tasto 7) mostra tutte le sessioni salvate del profilo attivo, dalla più recente alla più vecchia, con lo stesso formato delle "Ultime sessioni" di fine partita, riduzione automatica del font per non tagliare le righe e scorrimento con rotella, tasti Su/Giù o Invio per tornare indietro.
+- Layout Log Sessioni (v1.5.15): le sessioni sono ora tabellate in colonne allineate con intestazione e righe alternate, come nella classifica online; la label inferiore è diventata "Giù / rotella: meno recenti" e quella superiore "Su / rotella: più recenti" è stata spostata verso l'alto.
