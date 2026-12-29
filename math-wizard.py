@@ -1576,7 +1576,7 @@ class Game :
         self .story_idx =0 
         self .num_story_levels =sum (1 for e in self .story_entries if normalize_story_entry (e ) .get ("type")=="level")
 
-        self .version ="1.5.15"
+        self .version ="1.5.16"
 
         self .profiles =[]
         self .current_profile =""
@@ -5192,11 +5192,11 @@ class Game :
         plus =bool (self .plus_unlocked )
         schermo ="Schermo: " +("intero"if self .fullscreen else ("finestra " +self .window_mode ))
         if plus :
-            voci =["Progressi","Classifica Online",schermo ,None ,None ,"Tutorial","Elimina profilo attuale","Log Sessioni"]
-            idx ={"progress":0 ,"classifica":1 ,"schermo":2 ,"mus":3 ,"sfx":4 ,"tutorial":5 ,"delete":6 ,"session_log":7 }
+            voci =["Progressi","Classifica Online",schermo ,None ,None ,"Tutorial","Log Sessioni","Elimina profilo attuale"]
+            idx ={"progress":0 ,"classifica":1 ,"schermo":2 ,"mus":3 ,"sfx":4 ,"tutorial":5 ,"session_log":6 ,"delete":7 }
         else :
-            voci =["Progressi",schermo ,None ,None ,"Tutorial","Elimina profilo attuale","Log Sessioni"]
-            idx ={"progress":0 ,"classifica":-1 ,"schermo":1 ,"mus":2 ,"sfx":3 ,"tutorial":4 ,"delete":5 ,"session_log":6 }
+            voci =["Progressi",schermo ,None ,None ,"Tutorial","Log Sessioni","Elimina profilo attuale"]
+            idx ={"progress":0 ,"classifica":-1 ,"schermo":1 ,"mus":2 ,"sfx":3 ,"tutorial":4 ,"session_log":5 ,"delete":6 }
         voci_y =[200 ,280 ,360 ,440 ,520 ,600 ,680 ,760 ][:len (voci )]
         return voci ,voci_y ,idx
 

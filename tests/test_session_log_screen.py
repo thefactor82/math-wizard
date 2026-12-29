@@ -77,6 +77,8 @@ def test_options_layout_has_session_log_button():
         voci, voci_y, idx = game._options_layout()
         assert "Log Sessioni" in voci
         assert idx["session_log"] == voci.index("Log Sessioni")
+        assert idx["delete"] == voci.index("Elimina profilo attuale")
+        assert idx["session_log"] + 1 == idx["delete"] == len(voci) - 1
         assert len(voci) == len(voci_y)
 
 
