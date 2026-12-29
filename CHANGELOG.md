@@ -5,3 +5,6 @@
 - Ultime sessioni (v1.5.11): le righe lunghe non vengono più tagliate dopo 24 caratteri, ma ridotte di font per mostrarsi per intero.
 - Log di avvio e crash (v1.5.12): il gioco registra ora avvio ed eccezioni non gestite (anche durante gli import iniziali) in `mathwizard.log`, su macOS in `~/Library/Application Support/MathWizard/`, per facilitare la diagnosi delle chiusure improvvise.
 - Avvio su macOS (v1.5.13): corretto il crash al primo frame da incompatibilità del formato pixel del canvas 24bpp; log esteso anche a `~/Library/Logs/MathWizard/` e accanto alla `.app`.
+
+### 🚀 Novità
+- Log Sessioni (v1.5.14): dalle Opzioni il nuovo pulsante "Log Sessioni" (o tasto 7) mostra tutte le sessioni salvate del profilo attivo, dalla più recente alla più vecchia, con lo stesso formato delle "Ultime sessioni" di fine partita, riduzione automatica del font per non tagliare le righe e scorrimento con rotella, tasti Su/Giù o Invio per tornare indietro.

@@ -127,7 +127,7 @@ CHALLENGE_TOTAL_OPTIONS =(50 ,100 )
 CHALLENGE_OPERATION_SYMBOLS ={"addizione":"+","sottrazione":"-","moltiplicazione":"\u00d7","divisione":":"}
 # stati ridisegnati a ogni frame: senza eventi di input devono comunque animarsi
 # (il disegno continuo e' indispensabile per i tooltip che contano il tempo sul mouse fermo)
-ANIMATED_STATES =("splash","profile_select","game","story","player_exit","loading","options","options_auto","config_fixed","config_plus","celebration","challenge_config","challenge_result","leaderboard")
+ANIMATED_STATES =("splash","profile_select","game","story","player_exit","loading","options","options_auto","config_fixed","config_plus","celebration","challenge_config","challenge_result","leaderboard","session_log")
 TOOLTIP_DELAY_MS =1000
 TOOLTIP_PAD_X =24
 TOOLTIP_PAD_Y =16
@@ -236,6 +236,7 @@ GAME_STATE_CELEBRATION ="celebration"
 GAME_STATE_CHALLENGE_CONFIG ="challenge_config"
 GAME_STATE_CHALLENGE_RESULT ="challenge_result"
 GAME_STATE_LEADERBOARD ="leaderboard"
+GAME_STATE_SESSION_LOG ="session_log"
 
 
 def normalize_game_state (value ):
@@ -1530,7 +1531,7 @@ class Game :
         self .story_idx =0 
         self .num_story_levels =sum (1 for e in self .story_entries if normalize_story_entry (e ) .get ("type")=="level")
 
-        self .version ="1.5.13"
+        self .version ="1.5.14"
 
         self .profiles =[]
         self .current_profile =""
@@ -3236,6 +3237,8 @@ class Game :
                         self .start_tutorial ()
                     elif self .options_cursor ==opt_idx ["delete"]:
                         self .state =GAME_STATE_CONFIRM_DELETE
+                    elif self .options_cursor ==opt_idx ["session_log"]:
+                        self ._open_session_log ()
                 elif event .key ==pygame .K_2 :
                     self .fullscreen ,self .window_mode =self ._cycle_display_mode (True )
                     self ._apply_display_mode ()
@@ -3248,6 +3251,8 @@ class Game :
                 elif event .key ==pygame .K_6 :
                     if opt_idx ["classifica"]>=0 :
                         self .show_leaderboard ()
+                elif event .key ==pygame .K_7 :
+                    self ._open_session_log ()
                 elif event .key in (pygame .K_PLUS ,pygame .K_EQUALS ,pygame .K_KP_PLUS ):
                     if self .options_cursor ==opt_idx ["sfx"]:
                         self .sfx_volume =min (100 ,self .sfx_volume +5 )
@@ -3272,6 +3277,13 @@ class Game :
             elif self .state ==GAME_STATE_PROGRESS:
                 if event .key ==pygame .K_ESCAPE :
                     self .state =GAME_STATE_OPTIONS
+            elif self .state ==GAME_STATE_SESSION_LOG:
+                if event .key in (pygame .K_ESCAPE ,pygame .K_RETURN ):
+                    self .state =GAME_STATE_OPTIONS
+                elif event .key in (pygame .K_UP ,pygame .K_w ,pygame .K_PAGEUP ):
+                    self ._session_log_offset =max (0 ,getattr (self ,'_session_log_offset',0 )-1 )
+                elif event .key in (pygame .K_DOWN ,pygame .K_s ,pygame .K_PAGEDOWN ):
+                    self ._session_log_offset =getattr (self ,'_session_log_offset',0 )+1
             elif self .state ==GAME_STATE_OPTIONS_AUTO:
                 if event .key in (pygame .K_UP ,pygame .K_w ):
                     self .options_cursor =(self .options_cursor -1 )%4
@@ -3635,6 +3647,8 @@ class Game :
                             self .start_tutorial ()
                         elif idx ==opt_idx ["delete"]:
                             self .state =GAME_STATE_CONFIRM_DELETE
+                        elif idx ==opt_idx ["session_log"]:
+                            self ._open_session_log ()
                         return
                 if getattr (self ,'opt_mus_minus',None )and self .opt_mus_minus .collidepoint (mx ,my ):
                     self .music_volume =max (0 ,self .music_volume -5 )
@@ -3678,6 +3692,16 @@ class Game :
                     return 
             elif self .state ==GAME_STATE_PROGRESS:
                 if getattr (self ,'progress_back_rect',None )and self .progress_back_rect .collidepoint (mx ,my ):
+                    self .state =GAME_STATE_OPTIONS
+                    return
+            elif self .state ==GAME_STATE_SESSION_LOG:
+                if event .button ==4 :
+                    self ._session_log_offset =max (0 ,getattr (self ,'_session_log_offset',0 )-1 )
+                    return
+                if event .button ==5 :
+                    self ._session_log_offset =getattr (self ,'_session_log_offset',0 )+1
+                    return
+                if getattr (self ,'session_log_back_rect',None )and self .session_log_back_rect .collidepoint (mx ,my ):
                     self .state =GAME_STATE_OPTIONS
                     return
             elif self .state ==GAME_STATE_OPTIONS_AUTO:
@@ -4724,7 +4748,7 @@ class Game :
         elif self .state ==GAME_STATE_LEADERBOARD:
             self .draw_leaderboard ()
         else :
-            if self .state in (GAME_STATE_OPTIONS,GAME_STATE_OPTIONS_AUTO,GAME_STATE_CONFIG_FIXED,GAME_STATE_CONFIG_PLUS,GAME_STATE_CONFIRM_DELETE,GAME_STATE_PROGRESS,GAME_STATE_CHALLENGE_CONFIG):
+            if self .state in (GAME_STATE_OPTIONS,GAME_STATE_OPTIONS_AUTO,GAME_STATE_CONFIG_FIXED,GAME_STATE_CONFIG_PLUS,GAME_STATE_CONFIRM_DELETE,GAME_STATE_PROGRESS,GAME_STATE_SESSION_LOG,GAME_STATE_CHALLENGE_CONFIG):
                 self .screen .blit (self .bg_options ,(0 ,0 ))
             elif self .state in (GAME_STATE_CHALLENGE_RESULT,):
                 self .screen .blit (self .game_bg if getattr (self ,'game_bg',None )else self .bg_menu ,(0 ,0 ))
@@ -4750,6 +4774,8 @@ class Game :
                 self .draw_challenge_result ()
             elif self .state ==GAME_STATE_PROGRESS:
                 self .draw_progress ()
+            elif self .state ==GAME_STATE_SESSION_LOG:
+                self .draw_session_log ()
             elif self .state in (GAME_STATE_GAME,GAME_STATE_GAME_OVER):
                 self .draw_gameover ()
 
@@ -5121,12 +5147,12 @@ class Game :
         plus =bool (self .plus_unlocked )
         schermo ="Schermo: " +("intero"if self .fullscreen else ("finestra " +self .window_mode ))
         if plus :
-            voci =["Progressi","Classifica Online",schermo ,None ,None ,"Tutorial","Elimina profilo attuale"]
-            idx ={"progress":0 ,"classifica":1 ,"schermo":2 ,"mus":3 ,"sfx":4 ,"tutorial":5 ,"delete":6 }
+            voci =["Progressi","Classifica Online",schermo ,None ,None ,"Tutorial","Elimina profilo attuale","Log Sessioni"]
+            idx ={"progress":0 ,"classifica":1 ,"schermo":2 ,"mus":3 ,"sfx":4 ,"tutorial":5 ,"delete":6 ,"session_log":7 }
         else :
-            voci =["Progressi",schermo ,None ,None ,"Tutorial","Elimina profilo attuale"]
-            idx ={"progress":0 ,"classifica":-1 ,"schermo":1 ,"mus":2 ,"sfx":3 ,"tutorial":4 ,"delete":5 }
-        voci_y =[280 ,360 ,440 ,520 ,600 ,680 ,760 ][:len (voci )]
+            voci =["Progressi",schermo ,None ,None ,"Tutorial","Elimina profilo attuale","Log Sessioni"]
+            idx ={"progress":0 ,"classifica":-1 ,"schermo":1 ,"mus":2 ,"sfx":3 ,"tutorial":4 ,"delete":5 ,"session_log":6 }
+        voci_y =[200 ,280 ,360 ,440 ,520 ,600 ,680 ,760 ][:len (voci )]
         return voci ,voci_y ,idx
 
     def draw_options (self ):
@@ -5208,7 +5234,8 @@ class Game :
         "Development, Beta testing: SL, GA, WF",
         "Graphics: Elena",
         ]
-        y =CANVAS_HEIGHT -117 -len (credits )*33 
+        y =CANVAS_HEIGHT -88 -len (credits )*33 
+
         for line in credits :
             surf =self ._render_cached (self .font_tiny ,line ,GRAY )
             rect =surf .get_rect (bottomright =(CANVAS_WIDTH -30 ,y ))
@@ -7281,7 +7308,7 @@ class Game :
         except OSError as e :
             print (f"Warning: unable to write session file '{path }': {e }")
 
-    def load_sessions (self ):
+    def load_sessions (self ,limit =6 ):
         path =self .sessions_path ()
         if not os .path .exists (path ):
             return []
@@ -7292,7 +7319,62 @@ class Game :
             print (f"Warning: unable to read session file '{path }': {e }")
             return []
         ultime =[r .strip ()for r in lines if r .strip ()]
-        return list (reversed (ultime [-6 :]))
+        if limit is None :
+            return list (reversed (ultime ))
+        return list (reversed (ultime [-limit :])) if limit >0 else []
+
+    def _open_session_log (self ):
+        self ._session_log_offset =0
+        self .state =GAME_STATE_SESSION_LOG
+
+    def _session_log_font (self ,size ):
+        font_cache =getattr (self ,"_session_log_fonts",None )
+        if font_cache is None :
+            font_cache =self ._session_log_fonts ={}
+        if size not in font_cache :
+            font_cache [size ]=self .font_log if size ==SESSION_LOG_FONT_SIZE else pygame .font .Font (resource_path (FONT_PATH ),size )
+        return font_cache [size ]
+
+    def draw_session_log (self ):
+        mx ,my =self ._mouse_pos ()
+        overlay =self ._overlay
+        overlay .set_alpha (200 )
+        overlay .fill (BG_DARK )
+        self .screen .blit (overlay ,(0 ,0 ))
+
+        title =self ._render_cached (self .font_large ,"LOG SESSIONI",GOLD )
+        self .screen .blit (title ,title .get_rect (center =(CANVAS_WIDTH //2 ,95 )))
+        sub =self ._render_cached (self .font_small ,f"Profilo: {self .current_profile }",GRAY )
+        self .screen .blit (sub ,sub .get_rect (center =(CANVAS_WIDTH //2 ,160 )))
+
+        sessioni =self .load_sessions (limit =None )
+        top_y =215
+        bottom_y =CANVAS_HEIGHT -115
+        row_h =40
+        visible =max (1 ,(bottom_y -top_y )//row_h )
+        offset =max (0 ,min (getattr (self ,"_session_log_offset",0 ),max (0 ,len (sessioni )-visible )))
+        self ._session_log_offset =offset
+        max_w =CANVAS_WIDTH -140
+
+        if not sessioni :
+            self .draw_text_shadow (self .font_medium ,"Nessuna sessione registrata",GRAY ,center =(CANVAS_WIDTH //2 ,(top_y +bottom_y )//2 ))
+        else :
+            for row ,s in enumerate (sessioni [offset :offset +visible ]):
+                font ,disp =fit_session_line (s ,max_w ,self ._session_log_font ,SESSION_LOG_FONT_SIZE ,SESSION_LOG_MIN_FONT_SIZE )
+                self .draw_text_shadow (font ,disp ,(180 ,180 ,180 ),center =(CANVAS_WIDTH //2 ,top_y +row *row_h ))
+            if offset >0 :
+                up =self ._render_cached (self .font_small ,"Su / Rotella: piu' recenti",GOLD )
+                self .screen .blit (up ,up .get_rect (midleft =(80 ,top_y -22 )))
+            if offset +visible <len (sessioni ):
+                down =self ._render_cached (self .font_small ,"Giu' / Rotella: precedenti",GOLD )
+                self .screen .blit (down ,down .get_rect (midleft =(80 ,bottom_y +6 )))
+
+        back_txt =self ._render_cached (self .font_small ,"Indietro",WHITE )
+        back_rect =back_txt .get_rect (center =(CANVAS_WIDTH //2 ,CANVAS_HEIGHT -35 ))
+        self .session_log_back_rect =back_rect .inflate (30 ,15 )
+        if self .session_log_back_rect .collidepoint (mx ,my ):
+            back_txt =self ._render_cached (self .font_small ,"Indietro",GOLD )
+        self .screen .blit (back_txt ,back_rect )
 
     def run (self ):
         while self .running :
