@@ -1577,7 +1577,7 @@ class Game :
         self .story_idx =0 
         self .num_story_levels =sum (1 for e in self .story_entries if normalize_story_entry (e ) .get ("type")=="level")
 
-        self .version ="1.5.18"
+        self .version ="1.5.19"
 
         self .profiles =[]
         self .current_profile =""
@@ -1658,6 +1658,7 @@ class Game :
         if os .path .isdir (prof_dir ):
             shutil .rmtree (prof_dir )
         self .profiles .remove (nome )
+        getattr (self ,"_profile_gender_cache",{}).pop (nome ,None )
         self .current_profile =""
         self .profile_cursor =0 
         self .save_profiles ()
@@ -1728,6 +1729,7 @@ class Game :
         os .makedirs (prof_dir ,exist_ok =True )
         path =os .path .join (prof_dir ,"config.json")
         save_json_file (path ,self .profile_config_data ())
+        getattr (self ,"_profile_gender_cache",{}).pop (nome ,None )
 
     def ensure_profile_configs (self ):
         legacy_top ={
@@ -3641,6 +3643,9 @@ class Game :
                         y =255 +i *90 
                         txt =self ._render_cached (self .font_large ,voce ,WHITE )
                         rect =txt .get_rect (midleft =(CANVAS_WIDTH //2 -300 ,y ))
+                        if i <len (self .profiles ):
+                            thumb =self ._profile_thumb (self ._profile_gender (voce ))
+                            rect =rect .union (thumb .get_rect (midright =(CANVAS_WIDTH //2 -330 ,y )))
                         if rect .collidepoint (mx ,my ):
                             if i <len (self .profiles ):
                                 self .current_profile =self .profiles [i ]
@@ -5097,9 +5102,17 @@ class Game :
             y =255 +i *90 
             txt =self ._render_cached (self .font_medium ,voce ,WHITE )
             rect =txt .get_rect (midleft =(CANVAS_WIDTH //2 -300 ,y ))
-            if rect .collidepoint (mx ,my ):
+            thumb =self ._profile_thumb (self ._profile_gender (voce ))if i <nuovo_idx else None 
+            thumb_rect =thumb .get_rect (midright =(CANVAS_WIDTH //2 -330 ,y ))if thumb else None 
+            hit =rect .union (thumb_rect )if thumb_rect else rect 
+            hovered =hit .collidepoint (mx ,my )
+            if hovered :
                 self .profile_cursor =i 
                 txt =self ._render_cached (self .font_medium ,voce ,GOLD )
+            if thumb_rect is not None :
+                if hovered :
+                    pygame .draw .rect (self .screen ,GOLD ,thumb_rect .inflate (10 ,10 ),2 ,border_radius =9 )
+                self .screen .blit (thumb ,thumb_rect )
             self .screen .blit (txt ,rect )
             if i <nuovo_idx and voce ==self .current_profile :
                 ok =self ._render_cached (self .font_small ,"(attivo)",GRAY )
@@ -5109,6 +5122,35 @@ class Game :
     def blit_link_icon (self ,img ,rect ):
         w ,h =img .get_size ()
         self .screen .blit (img ,(rect .x +(rect .w -w )//2 ,rect .y +(rect .h -h )//2 ))
+
+    def _profile_gender (self ,nome ):
+        cache =getattr (self ,"_profile_gender_cache",None )
+        if cache is None :
+            cache =self ._profile_gender_cache ={}
+        if nome in cache :
+            return cache [nome ]
+        gender ="F"
+        path =os .path .join (PROFILES_DIR ,sanitize_profile_name (nome ),"config.json")
+        if os .path .exists (path ):
+            data =load_json_file (path )
+            if isinstance (data ,dict ):
+                g =data .get ("gender",data .get ("genere"))
+                if g in ("F","M"):
+                    gender =g 
+        cache [nome ]=gender 
+        return gender 
+
+    def _profile_thumb (self ,gender ,size =66 ):
+        gender =gender if gender in ("F","M")else "F"
+        cache =getattr (self ,"_menu_profile_thumbs",None )
+        if cache is None :
+            cache =self ._menu_profile_thumbs ={}
+        key =(gender ,size )
+        if key not in cache :
+            data =self .char_data .get (gender ,self .char_data ["F"])
+            src =data .get ("profile")or data ["idle"][0 ]
+            cache [key ]=pygame .transform .smoothscale (src ,(size ,size ))
+        return cache [key ]
 
     def _draw_menu_profile_tooltip (self ,anchor ):
         nome =self .current_profile or "Profilo"
@@ -5175,15 +5217,7 @@ class Game :
         self .screen .blit (gear_scaled ,rect )
 
         # miniatura del maghetto/streghetta del profilo attivo, a fianco dell'ingranaggio
-        gender =getattr (self ,"config_gender","F")
-        thumb_cache =getattr (self ,"_menu_profile_thumbs",None )
-        if thumb_cache is None :
-            thumb_cache =self ._menu_profile_thumbs ={}
-        if gender not in thumb_cache :
-            data =self .char_data .get (gender ,self .char_data ["F"])
-            src =data .get ("profile")or data ["idle"][0 ]
-            thumb_cache [gender ]=pygame .transform .smoothscale (src ,gear_scaled .get_size ())
-        thumb =thumb_cache [gender ]
+        thumb =self ._profile_thumb (getattr (self ,"config_gender","F"),gear_scaled .get_width ())
         thumb_rect =thumb .get_rect (center =(cx -gear_scaled .get_width ()-30 ,cy ))
         hover_prof =thumb_rect .collidepoint (mx ,my )
         if hover_prof :
