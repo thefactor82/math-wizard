@@ -13,3 +13,4 @@
 ### ✨ Miglioramenti
 - Opzioni (v1.5.16): "Log Sessioni" è stato spostato sopra "Elimina profilo attuale", che resta l'ultima voce del menu.
 - Riduzione timeout in Storia (v1.5.17): nuova opzione ON/OFF nelle Opzioni - Storia, attiva di default; con OFF il timeout non si riduce di un secondo dopo un livello risolto rapidamente.
+- Menu principale (v1.5.18): al posto del pulsante "Profilo: nome profilo" c'è ora la miniatura del maghetto/streghetta del profilo attivo accanto all'ingranaggio delle opzioni, con tooltip col nome del profilo e click che apre l'elenco profili.

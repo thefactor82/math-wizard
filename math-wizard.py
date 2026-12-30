@@ -1577,7 +1577,7 @@ class Game :
         self .story_idx =0 
         self .num_story_levels =sum (1 for e in self .story_entries if normalize_story_entry (e ) .get ("type")=="level")
 
-        self .version ="1.5.17"
+        self .version ="1.5.18"
 
         self .profiles =[]
         self .current_profile =""
@@ -5110,6 +5110,22 @@ class Game :
         w ,h =img .get_size ()
         self .screen .blit (img ,(rect .x +(rect .w -w )//2 ,rect .y +(rect .h -h )//2 ))
 
+    def _draw_menu_profile_tooltip (self ,anchor ):
+        nome =self .current_profile or "Profilo"
+        txt =self ._render_cached (self .font_tiny ,nome ,WHITE )
+        pad_x ,pad_y =14 ,8
+        w =txt .get_width ()+2 *pad_x
+        h =txt .get_height ()+2 *pad_y
+        panel =pygame .Surface ((w ,h ),pygame .SRCALPHA )
+        panel .fill ((28 ,28 ,38 ,242 ))
+        pygame .draw .rect (panel ,GOLD ,panel .get_rect (),2 ,border_radius =10 )
+        panel .blit (txt ,(pad_x ,pad_y ))
+        x =max (24 ,min (anchor .left ,CANVAS_WIDTH -w -24 ))
+        y =anchor .bottom +10
+        if y +h >CANVAS_HEIGHT -24 :
+            y =anchor .top -h -10
+        self .screen .blit (panel ,(x ,y ))
+
     def draw_menu (self ):
         mx ,my =self ._mouse_pos ()
         overlay =self ._overlay
@@ -5158,12 +5174,24 @@ class Game :
             pygame .draw .rect (self .screen ,GOLD ,rect .inflate (12 ,12 ),2 ,border_radius =9 )
         self .screen .blit (gear_scaled ,rect )
 
-        profile_label =self ._render_cached (self .font_small ,f"Profilo: {self .current_profile }",GRAY )
-        rect =profile_label .get_rect (midleft =(CANVAS_WIDTH //2 -450 ,825 ))
-        self .menu_profile_rect =rect .inflate (30 ,15 )
-        if self .menu_profile_rect .collidepoint (mx ,my ):
-            profile_label =self ._render_cached (self .font_small ,f"Profilo: {self .current_profile }",GOLD )
-        self .screen .blit (profile_label ,rect )
+        # miniatura del maghetto/streghetta del profilo attivo, a fianco dell'ingranaggio
+        gender =getattr (self ,"config_gender","F")
+        thumb_cache =getattr (self ,"_menu_profile_thumbs",None )
+        if thumb_cache is None :
+            thumb_cache =self ._menu_profile_thumbs ={}
+        if gender not in thumb_cache :
+            data =self .char_data .get (gender ,self .char_data ["F"])
+            src =data .get ("profile")or data ["idle"][0 ]
+            thumb_cache [gender ]=pygame .transform .smoothscale (src ,gear_scaled .get_size ())
+        thumb =thumb_cache [gender ]
+        thumb_rect =thumb .get_rect (center =(cx -gear_scaled .get_width ()-30 ,cy ))
+        hover_prof =thumb_rect .collidepoint (mx ,my )
+        if hover_prof :
+            pygame .draw .rect (self .screen ,GOLD ,thumb_rect .inflate (12 ,12 ),2 ,border_radius =9 )
+        self .screen .blit (thumb ,thumb_rect )
+        self .menu_profile_rect =thumb_rect .inflate (20 ,16 )
+        if hover_prof :
+            self ._draw_menu_profile_tooltip (self .menu_profile_rect )
 
         self .update_link_rect =None 
         if self .update_available :
