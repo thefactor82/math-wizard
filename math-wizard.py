@@ -5187,7 +5187,7 @@ class Game :
         opzioni =[
         ("Storia","Affronta un'avventura nel regno di Math, con incremento automatico della difficoltà."),
         ("Allenamento","Scegli le varie impostazioni per una sfida breve a difficoltà costante"),
-        ("Sfida","Sfida online: 50 o 100 domande a difficoltà crescente in 10 secondi."),
+        ("Sfida","Sfida online: 50 o 100 domande a difficoltà crescente in 12 secondi."),
         ]
         self .menu_btn_rects =[ ]
         for i ,(tit ,desc )in enumerate (opzioni ):
