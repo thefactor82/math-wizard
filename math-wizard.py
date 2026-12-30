@@ -1577,7 +1577,7 @@ class Game :
         self .story_idx =0 
         self .num_story_levels =sum (1 for e in self .story_entries if normalize_story_entry (e ) .get ("type")=="level")
 
-        self .version ="1.5.19"
+        self .version ="1.5.20"
 
         self .profiles =[]
         self .current_profile =""
@@ -4918,6 +4918,13 @@ class Game :
             lines .append (current )
         return lines
 
+    def _tooltip_panel_base (self ,w ,h ):
+        panel =pygame .Surface ((w ,h ),pygame .SRCALPHA )
+        panel .fill ((0 ,0 ,0 ,0 ))
+        pygame .draw .rect (panel ,(28 ,28 ,38 ,242 ),panel .get_rect (),border_radius =10 )
+        pygame .draw .rect (panel ,GOLD ,panel .get_rect (),2 ,border_radius =10 )
+        return panel 
+
     def _tooltip_panel (self ,key ,title ):
         panel =self ._tooltip_panels .get (key )
         if panel is not None :
@@ -4936,10 +4943,7 @@ class Game :
         h =2 *TOOLTIP_PAD_Y +len (lines )*line_h
         if title_surf is not None :
             h +=title_surf .get_height ()+8
-        panel =pygame .Surface ((w ,h ),pygame .SRCALPHA )
-        panel .fill ((0 ,0 ,0 ,0 ))
-        pygame .draw .rect (panel ,(28 ,28 ,38 ,242 ),panel .get_rect () ,border_radius =10 )
-        pygame .draw .rect (panel ,GOLD ,panel .get_rect () ,2 ,border_radius =10 )
+        panel =self ._tooltip_panel_base (w ,h )
         y =TOOLTIP_PAD_Y
         if title_surf is not None :
             panel .blit (title_surf ,(TOOLTIP_PAD_X ,y ))
@@ -5110,8 +5114,6 @@ class Game :
                 self .profile_cursor =i 
                 txt =self ._render_cached (self .font_medium ,voce ,GOLD )
             if thumb_rect is not None :
-                if hovered :
-                    pygame .draw .rect (self .screen ,GOLD ,thumb_rect .inflate (10 ,10 ),2 ,border_radius =9 )
                 self .screen .blit (thumb ,thumb_rect )
             self .screen .blit (txt ,rect )
             if i <nuovo_idx and voce ==self .current_profile :
@@ -5155,13 +5157,10 @@ class Game :
     def _draw_menu_profile_tooltip (self ,anchor ):
         nome =self .current_profile or "Profilo"
         txt =self ._render_cached (self .font_tiny ,nome ,WHITE )
-        pad_x ,pad_y =14 ,8
-        w =txt .get_width ()+2 *pad_x
-        h =txt .get_height ()+2 *pad_y
-        panel =pygame .Surface ((w ,h ),pygame .SRCALPHA )
-        panel .fill ((28 ,28 ,38 ,242 ))
-        pygame .draw .rect (panel ,GOLD ,panel .get_rect (),2 ,border_radius =10 )
-        panel .blit (txt ,(pad_x ,pad_y ))
+        w =txt .get_width ()+2 *TOOLTIP_PAD_X
+        h =txt .get_height ()+2 *TOOLTIP_PAD_Y
+        panel =self ._tooltip_panel_base (w ,h )
+        panel .blit (txt ,(TOOLTIP_PAD_X ,TOOLTIP_PAD_Y ))
         x =max (24 ,min (anchor .left ,CANVAS_WIDTH -w -24 ))
         y =anchor .bottom +10
         if y +h >CANVAS_HEIGHT -24 :

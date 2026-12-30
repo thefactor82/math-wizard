@@ -39,6 +39,7 @@ def _menu_game(mouse_pos):
     game.kofi_icon = MW.pygame.Surface((45, 45), MW.pygame.SRCALPHA)
     game.blit_link_icon = MW.Game.blit_link_icon.__get__(game)
     game._draw_menu_profile_tooltip = MW.Game._draw_menu_profile_tooltip.__get__(game)
+    game._tooltip_panel_base = MW.Game._tooltip_panel_base.__get__(game)
     game.challenge_available = lambda: True
     game.update_available = False
     game.version = "1.5.18"
@@ -106,6 +107,27 @@ def test_thumbnail_size_position_and_tooltip_on_hover():
     assert not any(t.startswith("Profilo:") for t in texts)
     assert len(tooltip_calls) == 1
     assert "Giulia" in texts
+
+
+def test_tooltip_matches_options_style_with_transparent_rounded_corners():
+    game = _menu_game((0, 0))
+    panels = []
+    orig_base = game._tooltip_panel_base
+
+    def base(w, h):
+        panel = orig_base(w, h)
+        panels.append(panel)
+        return panel
+
+    game._tooltip_panel_base = base
+    game._draw_menu_profile_tooltip(MW.pygame.Rect(1700, 26, 86, 82))
+
+    assert len(panels) == 1
+    panel = panels[0]
+    assert panel.get_at((0, 0))[3] == 0
+    assert panel.get_at((panel.get_width() - 1, 0))[3] == 0
+    assert panel.get_at((4, panel.get_height() // 2))[3] == 242
+    assert panel.get_at((panel.get_width() // 2, 0))[:3] == MW.GOLD[:3]
 
 
 def test_no_tooltip_when_not_hovering_thumbnail():

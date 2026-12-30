@@ -120,3 +120,23 @@ def test_hover_and_click_on_thumbnail_select_profile(tmp_path, monkeypatch):
     game.handle_input(event)
     assert game.current_profile == "Marco"
     assert game.went_to_menu
+
+
+def test_hover_thumbnail_has_no_gold_rectangle(tmp_path, monkeypatch):
+    _prepare_profiles(tmp_path, monkeypatch)
+    thumb_center = (MW.CANVAS_WIDTH // 2 - 330 - 33, 345)
+    game = _make_game(thumb_center)
+    _capture(game)
+    rect_calls = []
+    orig_rect = MW.pygame.draw.rect
+
+    def record_rect(surface, color, rect, *args, **kwargs):
+        rect_calls.append((color, rect))
+        return orig_rect(surface, color, rect, *args, **kwargs)
+
+    monkeypatch.setattr(MW.pygame.draw, "rect", record_rect)
+
+    game.draw_profile()
+
+    assert game.profile_cursor == 1
+    assert not any(color == MW.GOLD for color, _rect in rect_calls)

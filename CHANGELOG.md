@@ -15,3 +15,4 @@
 - Riduzione timeout in Storia (v1.5.17): nuova opzione ON/OFF nelle Opzioni - Storia, attiva di default; con OFF il timeout non si riduce di un secondo dopo un livello risolto rapidamente.
 - Menu principale (v1.5.18): al posto del pulsante "Profilo: nome profilo" c'è ora la miniatura del maghetto/streghetta del profilo attivo accanto all'ingranaggio delle opzioni, con tooltip col nome del profilo e click che apre l'elenco profili.
 - Selezione profilo (v1.5.19): ogni profilo mostra alla sinistra del nome la miniatura del proprio personaggio (maghetto o streghetta), cliccabile anche per selezionare il profilo.
+- Miniature profilo (v1.5.20): rimosso il quadrato dorato sull'hover nella selezione profilo; il tooltip del menu principale usa ora lo stesso sfondo arrotondato e la stessa trasparenza dei tooltip delle opzioni, senza angoli scuri fuori dal bordo.
