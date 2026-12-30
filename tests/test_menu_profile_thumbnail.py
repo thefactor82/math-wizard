@@ -149,6 +149,34 @@ def test_no_gear_tooltip_when_not_hovering():
     assert "Impostazioni" not in texts
 
 
+def test_gear_and_profile_tooltips_are_aligned():
+    cx = MW.CANVAS_WIDTH - 67
+    thumb_cx = cx - 66 - 30
+    positions = []
+    for pos in ((cx, 67), (thumb_cx, 67)):
+        game = _menu_game(pos)
+        panels = []
+        orig_base = game._tooltip_panel_base
+
+        def base(w, h, _orig=orig_base, _panels=panels):
+            panel = _orig(w, h)
+            _panels.append(panel)
+            return panel
+
+        game._tooltip_panel_base = base
+        blits, _ = _capture(game)
+        game.draw_menu()
+
+        assert len(panels) == 1
+        panel_blits = [b for b in blits if b[0] is panels[0]]
+        assert len(panel_blits) == 1
+        x, y = panel_blits[0][2]
+        positions.append((x, y, panels[0].get_width()))
+
+    assert positions[0][1] == positions[1][1]
+    assert positions[0][0] + positions[0][2] == positions[1][0] + positions[1][2]
+
+
 def test_tooltip_matches_options_style_with_transparent_rounded_corners():
     game = _menu_game((0, 0))
     panels = []

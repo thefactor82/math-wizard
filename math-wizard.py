@@ -1577,7 +1577,7 @@ class Game :
         self .story_idx =0 
         self .num_story_levels =sum (1 for e in self .story_entries if normalize_story_entry (e ) .get ("type")=="level")
 
-        self .version ="1.5.21"
+        self .version ="1.5.22"
 
         self .profiles =[]
         self .current_profile =""
@@ -5229,7 +5229,8 @@ class Game :
         self .screen .blit (thumb ,thumb_rect )
         self .menu_profile_rect =thumb_rect .inflate (20 ,16 )
         if hover_prof :
-            self ._draw_menu_profile_tooltip (self .menu_profile_rect )
+            # stesso ancoraggio dell'ingranaggio per allineare i tooltip in altezza e a destra
+            self ._draw_menu_profile_tooltip (rect )
 
         self .update_link_rect =None 
         if self .update_available :

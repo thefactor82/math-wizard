@@ -17,3 +17,4 @@
 - Selezione profilo (v1.5.19): ogni profilo mostra alla sinistra del nome la miniatura del proprio personaggio (maghetto o streghetta), cliccabile anche per selezionare il profilo.
 - Miniature profilo (v1.5.20): rimosso il quadrato dorato sull'hover nella selezione profilo; il tooltip del menu principale usa ora lo stesso sfondo arrotondato e la stessa trasparenza dei tooltip delle opzioni, senza angoli scuri fuori dal bordo.
 - Menu principale (v1.5.21): sull'ingranaggio delle opzioni compare ora il tooltip "Impostazioni" al passaggio del mouse, con lo stesso stile degli altri tooltip.
+- Menu principale (v1.5.22): allineati in altezza e sul margine destro il tooltip "Impostazioni" e quello del nome del profilo.
