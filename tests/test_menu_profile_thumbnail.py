@@ -39,6 +39,7 @@ def _menu_game(mouse_pos):
     game.kofi_icon = MW.pygame.Surface((45, 45), MW.pygame.SRCALPHA)
     game.blit_link_icon = MW.Game.blit_link_icon.__get__(game)
     game._draw_menu_profile_tooltip = MW.Game._draw_menu_profile_tooltip.__get__(game)
+    game._draw_menu_tooltip = MW.Game._draw_menu_tooltip.__get__(game)
     game._tooltip_panel_base = MW.Game._tooltip_panel_base.__get__(game)
     game.challenge_available = lambda: True
     game.update_available = False
@@ -107,6 +108,45 @@ def test_thumbnail_size_position_and_tooltip_on_hover():
     assert not any(t.startswith("Profilo:") for t in texts)
     assert len(tooltip_calls) == 1
     assert "Giulia" in texts
+
+
+def test_gear_hover_shows_impostazioni_tooltip():
+    cx = MW.CANVAS_WIDTH - 67
+    game = _menu_game((cx, 67))
+    _blits, texts = _capture(game)
+    tooltip_calls = []
+    orig_tooltip = game._draw_menu_tooltip
+
+    def tooltip(anchor, label):
+        tooltip_calls.append((anchor, label))
+        return orig_tooltip(anchor, label)
+
+    game._draw_menu_tooltip = tooltip
+
+    game.draw_menu()
+
+    assert len(tooltip_calls) == 1
+    assert tooltip_calls[0][1] == "Impostazioni"
+    assert "Impostazioni" in texts
+    assert "Giulia" not in texts
+
+
+def test_no_gear_tooltip_when_not_hovering():
+    game = _menu_game((0, 0))
+    _blits, texts = _capture(game)
+    tooltip_calls = []
+    orig_tooltip = game._draw_menu_tooltip
+
+    def tooltip(anchor, label):
+        tooltip_calls.append((anchor, label))
+        return orig_tooltip(anchor, label)
+
+    game._draw_menu_tooltip = tooltip
+
+    game.draw_menu()
+
+    assert not tooltip_calls
+    assert "Impostazioni" not in texts
 
 
 def test_tooltip_matches_options_style_with_transparent_rounded_corners():

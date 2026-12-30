@@ -1577,7 +1577,7 @@ class Game :
         self .story_idx =0 
         self .num_story_levels =sum (1 for e in self .story_entries if normalize_story_entry (e ) .get ("type")=="level")
 
-        self .version ="1.5.20"
+        self .version ="1.5.21"
 
         self .profiles =[]
         self .current_profile =""
@@ -5154,9 +5154,8 @@ class Game :
             cache [key ]=pygame .transform .smoothscale (src ,(size ,size ))
         return cache [key ]
 
-    def _draw_menu_profile_tooltip (self ,anchor ):
-        nome =self .current_profile or "Profilo"
-        txt =self ._render_cached (self .font_tiny ,nome ,WHITE )
+    def _draw_menu_tooltip (self ,anchor ,label ):
+        txt =self ._render_cached (self .font_tiny ,label ,WHITE )
         w =txt .get_width ()+2 *TOOLTIP_PAD_X
         h =txt .get_height ()+2 *TOOLTIP_PAD_Y
         panel =self ._tooltip_panel_base (w ,h )
@@ -5166,6 +5165,9 @@ class Game :
         if y +h >CANVAS_HEIGHT -24 :
             y =anchor .top -h -10
         self .screen .blit (panel ,(x ,y ))
+
+    def _draw_menu_profile_tooltip (self ,anchor ):
+        self ._draw_menu_tooltip (anchor ,self .current_profile or "Profilo" )
 
     def draw_menu (self ):
         mx ,my =self ._mouse_pos ()
@@ -5211,9 +5213,12 @@ class Game :
         cx ,cy =CANVAS_WIDTH -67 ,67 
         gear_scaled =self .gear_img 
         rect =gear_scaled .get_rect (center =(cx ,cy ))
-        if rect .collidepoint (mx ,my ):
+        gear_hover =rect .collidepoint (mx ,my )
+        if gear_hover :
             pygame .draw .rect (self .screen ,GOLD ,rect .inflate (12 ,12 ),2 ,border_radius =9 )
         self .screen .blit (gear_scaled ,rect )
+        if gear_hover :
+            self ._draw_menu_tooltip (rect ,"Impostazioni")
 
         # miniatura del maghetto/streghetta del profilo attivo, a fianco dell'ingranaggio
         thumb =self ._profile_thumb (getattr (self ,"config_gender","F"),gear_scaled .get_width ())
