@@ -1,11 +1,8 @@
-import importlib.util
 import random
-from pathlib import Path
 
-MODULE_PATH = Path(__file__).resolve().parents[1] / "math-wizard.py"
-SPEC = importlib.util.spec_from_file_location("mathwizard_main", MODULE_PATH)
-MODULE = importlib.util.module_from_spec(SPEC)
-SPEC.loader.exec_module(MODULE)
+from conftest import load_app
+
+MODULE = load_app()
 
 
 def make_fixed_game(correct=42, pool_a=None, lo=0, hi=100, active=True):

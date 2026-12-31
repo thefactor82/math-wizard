@@ -1,13 +1,9 @@
 """Regressione: canvas 24bpp su macOS con display 32bpp (crash al primo frame)."""
-import importlib.util
-from pathlib import Path
-
 import pytest
 
-MODULE_PATH = Path(__file__).resolve().parents[1] / "math-wizard.py"
-SPEC = importlib.util.spec_from_file_location("mathwizard_scale", MODULE_PATH)
-MW = importlib.util.module_from_spec(SPEC)
-SPEC.loader.exec_module(MW)
+from conftest import load_app
+
+MW = load_app()
 
 
 @pytest.fixture(scope="module", autouse=True)

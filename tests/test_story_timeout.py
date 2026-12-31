@@ -1,10 +1,6 @@
-import importlib.util
-from pathlib import Path
+from conftest import load_app
 
-MODULE_PATH = Path(__file__).resolve().parents[1] / "math-wizard.py"
-SPEC = importlib.util.spec_from_file_location("mathwizard_main", MODULE_PATH)
-MODULE = importlib.util.module_from_spec(SPEC)
-SPEC.loader.exec_module(MODULE)
+MODULE = load_app()
 
 
 def make_game(level=1, timeout_limit=6, recent_times=None, progress=1, num_levels=5):

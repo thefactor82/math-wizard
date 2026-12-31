@@ -1,12 +1,10 @@
 import importlib.util
-import os
 import sys
 from pathlib import Path
 
-MODULE_PATH = Path(__file__).resolve().parents[1] / "math-wizard.py"
-SPEC = importlib.util.spec_from_file_location("mathwizard_logging", MODULE_PATH)
-MW = importlib.util.module_from_spec(SPEC)
-SPEC.loader.exec_module(MW)
+from conftest import MODULE_PATH, load_app
+
+MW = load_app()
 
 
 def test_resolve_log_file_on_frozen_macos_uses_writable_user_dir(tmp_path, monkeypatch):
@@ -22,8 +20,11 @@ def test_resolve_log_file_on_frozen_macos_uses_writable_user_dir(tmp_path, monke
 
 
 def test_install_exception_logging_logs_traceback_and_keeps_default_hook(tmp_path, monkeypatch):
+    import threading
+
     log = tmp_path / "startup.log"
     monkeypatch.setattr(MW, "LOG_FILE", str(log))
+    monkeypatch.setattr(threading, "excepthook", threading.excepthook)
     seen = []
     monkeypatch.setattr(MW.sys, "excepthook", lambda *args: seen.append(args))
 
@@ -74,6 +75,10 @@ def test_runtime_hook_logs_startup(tmp_path, monkeypatch):
     hook = importlib.util.module_from_spec(hook_spec)
     monkeypatch.setattr(sys, "executable", str(tmp_path / "MathWizard"))
     monkeypatch.setattr(sys, "frozen", True, raising=False)
+    import threading
+
+    monkeypatch.setattr(sys, "excepthook", sys.excepthook)
+    monkeypatch.setattr(threading, "excepthook", threading.excepthook)
     hook_spec.loader.exec_module(hook)
 
     assert len(hook.LOG_FILES) >= 2

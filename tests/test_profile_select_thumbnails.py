@@ -1,14 +1,11 @@
 """Miniature del personaggio accanto ai nomi nella selezione profilo."""
-import importlib.util
 import json
-from pathlib import Path
 
 import pytest
 
-MODULE_PATH = Path(__file__).resolve().parents[1] / "math-wizard.py"
-SPEC = importlib.util.spec_from_file_location("mathwizard_profile_thumbs", MODULE_PATH)
-MW = importlib.util.module_from_spec(SPEC)
-SPEC.loader.exec_module(MW)
+from conftest import load_app
+
+MW = load_app()
 
 
 @pytest.fixture(scope="module", autouse=True)

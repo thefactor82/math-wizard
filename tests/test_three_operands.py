@@ -1,12 +1,9 @@
-import importlib.util
 import random
 from collections import deque
-from pathlib import Path
 
-MODULE_PATH = Path(__file__).resolve().parents[1] / "math-wizard.py"
-SPEC = importlib.util.spec_from_file_location("mathwizard_main", MODULE_PATH)
-MODULE = importlib.util.module_from_spec(SPEC)
-SPEC.loader.exec_module(MODULE)
+from conftest import load_app
+
+MODULE = load_app()
 
 
 def test_calculate_result3_covers_all_operations():

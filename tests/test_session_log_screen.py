@@ -1,13 +1,9 @@
 """Schermata 'Log Sessioni' accessibile dalle Opzioni."""
-import importlib.util
-from pathlib import Path
-
 import pytest
 
-MODULE_PATH = Path(__file__).resolve().parents[1] / "math-wizard.py"
-SPEC = importlib.util.spec_from_file_location("mathwizard_session_log", MODULE_PATH)
-MW = importlib.util.module_from_spec(SPEC)
-SPEC.loader.exec_module(MW)
+from conftest import load_app, sample_session_lines
+
+MW = load_app()
 
 
 def _make_font(size):
@@ -128,9 +124,7 @@ def test_parse_session_line_tabs_all_formats(line, expected):
 
 
 def test_draw_session_log_tabular_columns_and_labels(tmp_path):
-    sessions_path = MODULE_PATH.parent / "profiles" / "Giulia" / "sessions.txt"
-    recent = [line.strip() for line in sessions_path.read_text(encoding="utf-8").splitlines() if line.strip()]
-    game, drawn = _screen_game(tmp_path, recent)
+    game, drawn = _screen_game(tmp_path, sample_session_lines())
     game._session_log_offset = 2
     blits = _capture_blits(game)
 

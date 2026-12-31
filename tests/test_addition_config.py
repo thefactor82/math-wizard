@@ -1,23 +1,31 @@
-import importlib.util
 import json
 import random
-import shutil
 from collections import deque
-from pathlib import Path
 
-MODULE_PATH = Path(__file__).resolve().parents[1] / "math-wizard.py"
-REPO_ROOT = MODULE_PATH.parent
-SPEC = importlib.util.spec_from_file_location("mathwizard_main", MODULE_PATH)
-MODULE = importlib.util.module_from_spec(SPEC)
-SPEC.loader.exec_module(MODULE)
+from conftest import load_app
+
+MODULE = load_app()
 
 
 def _prepare_profiles_dir(tmp_path, monkeypatch, profile):
+    """Profilo sintetico equivalente ai parametri registrati, senza file locali."""
     monkeypatch.setattr(MODULE, "PROFILES_DIR", str(tmp_path))
-    src = REPO_ROOT / "profiles" / profile / "config.json"
     dst = tmp_path / profile / "config.json"
     dst.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(src, dst)
+    cfg = {
+        "gender": "F",
+        "addition": {
+            "pool_a": [True] * 40 + [False] * 160,
+            "pool_b": [True] * 30 + [False] * 170,
+            "domande": 20,
+            "swap": True,
+            "timeout": 15,
+            "risultato_minimo": 0,
+            "risultato_massimo": 199,
+            "riporto": 60,
+        },
+    }
+    dst.write_text(json.dumps(cfg), encoding="utf-8")
     (tmp_path / "profiles.json").write_text(
         json.dumps({"profiles": [profile], "current": profile}), encoding="utf-8"
     )

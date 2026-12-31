@@ -1,20 +1,14 @@
 """Messaggio user-friendly + log generico per la classifica online."""
-import importlib.util
-import os
-import sys
 import urllib.error
 
 import pytest
 
+from conftest import load_app
+
 
 @pytest.fixture(scope="module")
 def mw():
-    path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "math-wizard.py")
-    spec = importlib.util.spec_from_file_location("mw_leaderboard", path)
-    module = importlib.util.module_from_spec(spec)
-    sys.modules["mw_leaderboard"] = module
-    spec.loader.exec_module(module)
-    return module
+    return load_app()
 
 
 def test_fetch_dns_error_returns_friendly_message(mw, monkeypatch):

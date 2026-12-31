@@ -1,10 +1,6 @@
-import importlib.util
-from pathlib import Path
+from conftest import load_app, sample_session_lines
 
-MODULE_PATH = Path(__file__).resolve().parents[1] / "math-wizard.py"
-SPEC = importlib.util.spec_from_file_location("mathwizard_main", MODULE_PATH)
-MODULE = importlib.util.module_from_spec(SPEC)
-SPEC.loader.exec_module(MODULE)
+MODULE = load_app()
 
 MAX_W = MODULE.CANVAS_WIDTH - 100
 
@@ -22,8 +18,7 @@ def test_giulia_recent_sessions_fit_without_truncation():
             cache[size] = _make_font(size)
         return cache[size]
 
-    sessions_path = MODULE_PATH.parent / "profiles" / "Giulia" / "sessions.txt"
-    recent = [line.strip() for line in sessions_path.read_text(encoding="utf-8").splitlines() if line.strip()][-6:]
+    recent = sample_session_lines()[-6:]
 
     assert any(make_font(MODULE.SESSION_LOG_FONT_SIZE).size(s)[0] > MAX_W for s in recent)
 
@@ -67,8 +62,7 @@ def test_draw_gameover_fixed_does_not_chop_long_session_lines():
     game.font_log = _make_font(MODULE.SESSION_LOG_FONT_SIZE)
     game._mouse_pos = lambda: (0, 0)
 
-    sessions_path = MODULE_PATH.parent / "profiles" / "Giulia" / "sessions.txt"
-    recent = [line.strip() for line in sessions_path.read_text(encoding="utf-8").splitlines() if line.strip()][-6:]
+    recent = sample_session_lines()[-6:]
     game.load_sessions = lambda: list(recent)
 
     drawn = []

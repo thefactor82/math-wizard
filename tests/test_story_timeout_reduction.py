@@ -1,13 +1,9 @@
 """Opzione 'Riduzione timeout' nella modalità Storia."""
-import importlib.util
-from pathlib import Path
-
 import pytest
 
-MODULE_PATH = Path(__file__).resolve().parents[1] / "math-wizard.py"
-SPEC = importlib.util.spec_from_file_location("mathwizard_timeout_reduction", MODULE_PATH)
-MW = importlib.util.module_from_spec(SPEC)
-SPEC.loader.exec_module(MW)
+from conftest import load_app
+
+MW = load_app()
 
 TOOLTIP_TEXT = (
     "Se le risposte di un livello sono sufficientemente rapide, "
