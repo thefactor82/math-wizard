@@ -18,6 +18,40 @@ from fractions import Fraction
 import resource_manager 
 from resource_manager import ResourceManager 
 
+# Moduli del motore comune (primo batch di modularizzazione). I nomi sono
+# re-esportati qui per mantenere compatibili entry point, test e monkeypatch.
+import engine .core .constants as engine_constants 
+import engine .core .helpers as engine_helpers 
+import engine .core .logging_setup as engine_logging 
+import engine .core .state as engine_state 
+from engine .core .constants import (
+    BG_DARK ,BLACK ,CANVAS_HEIGHT ,CANVAS_WIDTH ,CHALLENGE_LEADERBOARD_ANON_KEY ,
+    CHALLENGE_LEADERBOARD_URL ,CHALLENGE_TIMEOUT ,CHALLENGE_TOTAL_OPTIONS ,DARK ,
+    DEFAULT_TIMEOUT ,FPS ,FONT_PATH ,GOLD ,GRAY ,GREEN ,LEADERBOARD_COL_RATIOS ,
+    LEADERBOARD_HEADER_H ,LEADERBOARD_PANE_W ,LEADERBOARD_ROW_H ,
+    LEADERBOARD_VISIBLE_ROWS ,MIN_STORY_TIMEOUT ,RED ,SEL_BLUE ,
+    SESSION_LOG_COL_RATIOS ,SESSION_LOG_FONT_SIZE ,SESSION_LOG_HEADERS ,
+    SESSION_LOG_MIN_FONT_SIZE ,TOOLTIP_DELAY_MS ,TOOLTIP_HOVER_PAD_X ,
+    TOOLTIP_HOVER_PAD_Y ,TOOLTIP_MAX_WIDTH ,TOOLTIP_PAD_X ,TOOLTIP_PAD_Y ,
+    WHITE ,WINDOWED_SIZES ,WIZARD_LIVES ,YELLOW ,
+)
+from engine .core .state import (
+    ANIMATED_STATES ,GAME_STATE_CELEBRATION ,GAME_STATE_CHALLENGE_CONFIG ,
+    GAME_STATE_CHALLENGE_RESULT ,GAME_STATE_CONFIRM_DELETE ,GAME_STATE_CONFIG_FIXED ,
+    GAME_STATE_CONFIG_PLUS ,GAME_STATE_GAME ,GAME_STATE_GAME_OVER ,
+    GAME_STATE_LEADERBOARD ,GAME_STATE_LEVEL_COMPLETE ,GAME_STATE_LOADING ,
+    GAME_STATE_MENU ,GAME_STATE_OPTIONS ,GAME_STATE_OPTIONS_AUTO ,
+    GAME_STATE_PLAYER_EXIT ,GAME_STATE_PROFILE_SELECT ,GAME_STATE_PROGRESS ,
+    GAME_STATE_SESSION_LOG ,GAME_STATE_SPLASH ,GAME_STATE_STORY ,
+    GAME_STATE_TUTORIAL_PROMPT ,SCENE_PHASE_DIALOGUE ,SCENE_PHASE_ENTER ,
+    SCENE_PHASE_EXIT ,normalize_game_state ,normalize_scene_phase ,
+)
+from engine .core .helpers import (
+    dedupe_challenge_rows ,fit_session_line ,format_total_time ,load_json_file ,
+    make_placeholder_surface ,new_profile_uuid ,parse_session_line ,parse_version ,
+    sanitize_profile_name ,save_json_file ,scale_to_fit ,
+)
+from engine .core .logging_setup import LOG_MAX_BYTES
 if sys .platform =="win32":
     try :
         import ctypes 
@@ -36,74 +70,25 @@ def app_base_dir ():
 def data_path (relative ):
     return os .path .join (app_base_dir (),relative )
 
-def _write_log_file (path ,text ):
-    if os .path .exists (path )and os .path .getsize (path )>LOG_MAX_BYTES :
-        try :
-            os .replace (path ,path +".old" )
-        except OSError :
-            pass
-    with open (path ,"a",encoding ="utf-8" )as f :
-        f .write (text )
-
+# Compatibilità: LOG_FILE/LOG_FILES restano le globali attive del bootstrap;
+# i test e il runtime possono continuarle a sostituire senza toccare engine.
 def resolve_log_files ():
-    if getattr (sys ,"frozen",False )and sys .platform =="darwin":
-        home =os .path .expanduser ("~")
-        candidates =[
-            os .path .join (home ,"Library","Application Support","MathWizard","mathwizard.log"),
-            os .path .join (home ,"Library","Logs","MathWizard","mathwizard.log"),
-            os .path .join (app_base_dir (),"mathwizard.log"),
-        ]
-    else :
-        candidates =[data_path ("mathwizard.log")]
-    candidates .append (os .path .join (tempfile .gettempdir (),"mathwizard.log"))
-    paths =[]
-    for cand in candidates :
-        if cand in paths :
-            continue
-        try :
-            os .makedirs (os .path .dirname (cand ),exist_ok =True )
-            with open (cand ,"a",encoding ="utf-8" )as f :
-                pass
-            paths .append (cand)
-        except OSError :
-            continue
-    return paths or [candidates [0]]
+    return engine_logging .resolve_log_files (app_base_dir ,data_path )
 
 def resolve_log_file ():
     return resolve_log_files ()[0]
 
 LOG_FILES =resolve_log_files ()
 LOG_FILE =LOG_FILES [0]
-LOG_MAX_BYTES =512 *1024
 
 def log_message (text ):
-    # log generico del gioco: mai far esplodere il gioco per un problema di log
-    try :
-        stamp =datetime .now ().strftime ("%Y-%m-%d %H:%M:%S" )
-        _write_log_file (LOG_FILE ,f"[{stamp }] {text }\n" )
-    except Exception :
-        pass
+    engine_logging .log_message (text ,LOG_FILE )
 
 def log_critical (text ):
-    # log di avvio/crash: scritto su tutti i percorsi disponibili
-    stamp =datetime .now ().strftime ("%Y-%m-%d %H:%M:%S" )
-    line =f"[{stamp }] {text }\n"
-    for path in list (dict .fromkeys (LOG_FILES +[LOG_FILE])):
-        try :
-            _write_log_file (path ,line )
-        except Exception :
-            pass
+    engine_logging .log_critical (text ,LOG_FILES ,LOG_FILE )
 
 def install_exception_logging ():
-    default_hook =sys .excepthook
-    def _excepthook (exc_type ,exc_value ,exc_tb ):
-        if not issubclass (exc_type ,(SystemExit ,KeyboardInterrupt )):
-            log_critical ("Eccezione non gestita:\n"+"".join (traceback .format_exception (exc_type ,exc_value ,exc_tb )))
-        default_hook (exc_type ,exc_value ,exc_tb )
-    sys .excepthook =_excepthook
-    def _thread_excepthook (args ):
-        log_critical ("Eccezione non gestita in thread:\n"+"".join (traceback .format_exception (args .exc_type ,args .exc_value ,args .exc_traceback )))
-    threading .excepthook =_thread_excepthook 
+    engine_logging .install_exception_logging (log_critical )
 
 # Interfaccia centralizzata per tutte le risorse del gioco (immagini, font,
 # musica, SFX, JSON). In assenza di archivi .wwpak usa i file in chiaro.
@@ -124,22 +109,8 @@ def resolve_profiles_dir ():
 
 PROFILES_DIR =resolve_profiles_dir ()
 
-WIZARD_LIVES =3 
-DEFAULT_TIMEOUT =12 
-CHALLENGE_TIMEOUT =12
-# limite minimo a cui il timeout puo' scendere nella modalita' storia/auto
-MIN_STORY_TIMEOUT =5 
-CHALLENGE_TOTAL_OPTIONS =(50 ,100 )
+# Costanti specifiche del mondo Math (le condivise sono in engine.core.constants)
 CHALLENGE_OPERATION_SYMBOLS ={"addizione":"+","sottrazione":"-","moltiplicazione":"\u00d7","divisione":":"}
-# stati ridisegnati a ogni frame: senza eventi di input devono comunque animarsi
-# (il disegno continuo e' indispensabile per i tooltip che contano il tempo sul mouse fermo)
-ANIMATED_STATES =("splash","profile_select","game","story","player_exit","loading","options","options_auto","config_fixed","config_plus","celebration","challenge_config","challenge_result","leaderboard","session_log")
-TOOLTIP_DELAY_MS =1000
-TOOLTIP_PAD_X =24
-TOOLTIP_PAD_Y =16
-TOOLTIP_MAX_WIDTH =640
-TOOLTIP_HOVER_PAD_X =16
-TOOLTIP_HOVER_PAD_Y =10
 OPTION_TOOLTIPS ={
 "operazione":"Sceglie che tipo di operazione generare per le domande.",
 "difficolta":"Scala da 1a a 5a elementare: sposta il punto di partenza dei numeri e la difficoltà dei calcoli usati nella storia.",
@@ -162,35 +133,8 @@ OPTION_TOOLTIPS ={
 "sfida_domande":"Determina quante domande proporre per la sfida",
 "riduzione_timeout":"Se le risposte di un livello sono sufficientemente rapide, riduci di un secondo il timeout per il livello successivo",
 }
-LEADERBOARD_VISIBLE_ROWS =10
-LEADERBOARD_PANE_W =1280
-LEADERBOARD_ROW_H =46
-LEADERBOARD_HEADER_H =44
-LEADERBOARD_COL_RATIOS =(0.07 ,0.33 ,0.14 ,0.16 ,0.15 ,0.15 )
 LEADERBOARD_FILTER_ORDER =("addizione","sottrazione","moltiplicazione","divisione")
 LEADERBOARD_DEFAULT_OPERATION ="moltiplicazione"
-CHALLENGE_LEADERBOARD_URL ="https://wqzeqsryoezralkbyfed.supabase.co/rest/v1/challenge_scores" 
-CHALLENGE_LEADERBOARD_ANON_KEY ="sb_publishable_NgdMeZ80IMnuUydE-2WzSQ_Z4khBqiU" 
-CANVAS_WIDTH =1920 
-CANVAS_HEIGHT =1080 
-WINDOWED_SIZES ={"1920x1080":(1920 ,1080 ),"1280x720":(1280 ,720 )}
-FPS =60 
-FONT_PATH ="fonts/DynaPuff.ttf"
-SESSION_LOG_FONT_SIZE =20 
-SESSION_LOG_MIN_FONT_SIZE =12 
-SESSION_LOG_HEADERS =("Data/Ora","Modalità","Operazione","C/S","Dom./Liv.","T. medio","T. tot.","Dettagli","Errori")
-SESSION_LOG_COL_RATIOS =(0.12 ,0.085 ,0.135 ,0.06 ,0.09 ,0.075 ,0.075 ,0.19 ,0.17 )
-
-WHITE =(255 ,255 ,255 )
-BLACK =(0 ,0 ,0 )
-RED =(220 ,50 ,50 )
-GREEN =(50 ,220 ,50 )
-YELLOW =(255 ,255 ,0 )
-GOLD =(255 ,215 ,0 )
-GRAY =(100 ,100 ,100 )
-DARK =(20 ,20 ,30 )
-BG_DARK =(30 ,30 ,50 )
-SEL_BLUE =(60 ,130 ,200 )
 
 OPERATION_ALIASES ={
     "moltiplicazione":"multiplication",
@@ -224,49 +168,6 @@ def legacy_operation_name (value ):
 
 def operation_key_list ():
     return ["multiplication","addition","subtraction","division"]
-
-GAME_STATE_SPLASH ="splash"
-GAME_STATE_PROFILE_SELECT ="profile_select"
-GAME_STATE_MENU ="menu"
-GAME_STATE_OPTIONS ="options"
-GAME_STATE_CONFIRM_DELETE ="confirm_delete"
-GAME_STATE_PROGRESS ="progress"
-GAME_STATE_OPTIONS_AUTO ="options_auto"
-GAME_STATE_CONFIG_FIXED ="config_fixed"
-GAME_STATE_CONFIG_PLUS ="config_plus"
-GAME_STATE_GAME ="game"
-GAME_STATE_GAME_OVER ="gameover"
-GAME_STATE_LEVEL_COMPLETE ="level_complete"
-GAME_STATE_PLAYER_EXIT ="player_exit"
-GAME_STATE_STORY ="story"
-GAME_STATE_LOADING ="loading"
-GAME_STATE_TUTORIAL_PROMPT ="tutorial_prompt"
-GAME_STATE_CELEBRATION ="celebration"
-GAME_STATE_CHALLENGE_CONFIG ="challenge_config"
-GAME_STATE_CHALLENGE_RESULT ="challenge_result"
-GAME_STATE_LEADERBOARD ="leaderboard"
-GAME_STATE_SESSION_LOG ="session_log"
-
-
-def normalize_game_state (value ):
-    if value is None :
-        return None 
-    if isinstance (value ,str ):
-        return value .strip () .lower ()
-    return value 
-
-SCENE_PHASE_ENTER ="enter"
-SCENE_PHASE_DIALOGUE ="dialogue"
-SCENE_PHASE_EXIT ="exit"
-
-
-def normalize_scene_phase (value ):
-    if value is None :
-        return None 
-    if isinstance (value ,str ):
-        return value .strip () .lower ()
-    return value 
-
 
 def normalize_story_entry (entry ):
     if not isinstance (entry ,dict ):
@@ -307,54 +208,8 @@ def parse_pool (val ):
         return result 
     return val 
 
-def sanitize_profile_name (name ):
-    if not isinstance (name ,str ):
-        return None 
-    name =name .strip ()
-    if not name or name in (".",".."):
-        return None 
-    if "/"in name or "\\"in name :
-        return None 
-    return name if re .match (r"^[A-Za-z0-9_-]+$",name )else None 
-
-def parse_version (text ):
-    nums =re .findall (r"\d+",str (text ))
-    return tuple (int (n )for n in nums )
-
-def make_placeholder_surface (size ,color =(80 ,80 ,90 )):
-    surf =pygame .Surface (size ,pygame .SRCALPHA )
-    surf .fill (color )
-    return surf 
-
 def safe_load_image (name ,scale =None ,convert_alpha =True ):
     return resources .image (name ,scale =scale ,convert_alpha =convert_alpha )
-
-def scale_to_fit (img ,box ):
-    w ,h =img .get_size ()
-    f =min (box [0 ]/w ,box [1 ]/h )
-    nw =max (1 ,int (round (w *f )))
-    nh =max (1 ,int (round (h *f )))
-    return pygame .transform .smoothscale (img ,(nw ,nh ))
-
-
-def load_json_file (path ):
-    try :
-        with open (path ,"r",encoding ="utf-8")as f :
-            return json .load (f )
-    except (OSError ,json .JSONDecodeError )as e :
-        print (f"Warning: unable to load JSON '{path }': {e }")
-        return None 
-
-
-def save_json_file (path ,data ):
-    try :
-        dir_name =os .path .dirname (path )
-        if dir_name :
-            os .makedirs (dir_name ,exist_ok =True )
-        with open (path ,"w",encoding ="utf-8")as f :
-            json .dump (data ,f ,indent =2 )
-    except OSError as e :
-        print (f"Warning: unable to save JSON '{path }': {e }")
 
 
 def normalize_pool_list (raw_pool ,length ):
@@ -421,72 +276,6 @@ def format_wrong_entry_mixed (a ,b ,c ,op1 ,op2 ,answer ):
     if answer is None :
         return f"{body }=(nessuna risposta)"
     return f"{body }={answer }"
-
-
-def format_total_time (seconds ):
-    total =int (round (seconds ))
-    if total <60 :
-        return f"{total }s"
-    return f"{total //60 }m {total %60 }s"
-
-
-def fit_session_line (text ,max_w ,make_font ,max_size =SESSION_LOG_FONT_SIZE ,min_size =SESSION_LOG_MIN_FONT_SIZE ):
-    for size in range (max_size ,min_size -1 ,-1 ):
-        font =make_font (size )
-        if font .size (text )[0 ]<=max_w :
-            return font ,text 
-    font =make_font (min_size )
-    disp =text 
-    while disp and font .size (disp +"...")[0 ]>max_w :
-        disp =disp [:-1 ]
-    return font ,disp .rstrip ()+"..."
-
-
-def parse_session_line (line ):
-    parts =[p .strip ()for p in str (line ).split (" | ")if p .strip ()]
-    fields ={h :""for h in SESSION_LOG_HEADERS }
-    if parts :
-        fields ["Data/Ora"]=parts [0 ]
-    if len (parts )>1 :
-        fields ["Modalità"]=parts [1 ]
-    if len (parts )>2 :
-        fields ["Operazione"]=parts [2 ]
-    correct =wrong =""
-    details =[]
-    for part in parts [3 :]:
-        if ": "not in part :
-            details .append (part )
-            continue
-        key ,val =part .split (": ",1 )
-        key ,val =key .strip (),val .strip ()
-        if key =="Corrette":
-            correct =val
-        elif key =="Sbagliate":
-            wrong =val
-        elif key =="Domande":
-            fields ["Dom./Liv."]=val
-        elif key =="Livello":
-            if not fields ["Dom./Liv."]:
-                fields ["Dom./Liv."]=val
-            else :
-                details .append (f"Liv: {val }")
-        elif key =="Tempo medio":
-            fields ["T. medio"]=val
-        elif key =="Tempo totale":
-            fields ["T. tot."]=val
-        elif key =="Errori":
-            fields ["Errori"]=val
-        else :
-            details .append (f"{key }: {val }")
-    if correct or wrong :
-        fields ["C/S"]=f"{correct or '0'}/{wrong or '0'}"
-    if details :
-        fields ["Dettagli"]=" | ".join (details )
-    return fields
-
-
-def new_profile_uuid ():
-    return os .urandom (16 ).hex ()
 
 
 def challenge_difficulty_step (total_questions ):
@@ -567,25 +356,6 @@ def fetch_challenge_leaderboard (url ,anon_key =CHALLENGE_LEADERBOARD_ANON_KEY ,
         if "getaddrinfo" in msg .lower ()or "connection error" in msg .lower ()or "errno 11001" in msg .lower ():
             return False ,"Connessione al server classifica non riuscita."
         return False ,f"Lettura non riuscita: {e }"
-
-
-def dedupe_challenge_rows (rows ):
-    best ={}
-    for r in rows :
-        uid =str (r .get ("uuid")or "")
-        if not uid :
-            continue
-        cur =best .get (uid )
-        if cur is None :
-            best [uid ]=r
-            continue
-        rk =(r .get ("correct",0 ),-r .get ("total_time",0 ))
-        ck =(cur .get ("correct",0 ),-cur .get ("total_time",0 ))
-        if rk >ck :
-            best [uid ]=r
-    out =list (best .values ())
-    out .sort (key=lambda r :(-r .get ("correct",0 ),r .get ("total_time",0 ),r .get ("name","")))
-    return out
 
 
 def calculate_result (a ,b ,operation ,integer_result =True ):
