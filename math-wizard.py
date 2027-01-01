@@ -6,7 +6,6 @@ import json
 import re 
 import math 
 import webbrowser 
-import shutil 
 import ssl 
 import tempfile 
 import threading 
@@ -54,6 +53,7 @@ from engine .core .helpers import (
     sanitize_profile_name ,save_json_file ,scale_to_fit ,
 )
 from engine .core .logging_setup import LOG_MAX_BYTES
+import engine .profiles as engine_profiles 
 if sys .platform =="win32":
     try :
         import ctypes 
@@ -96,18 +96,10 @@ def install_exception_logging ():
 # musica, SFX, JSON). In assenza di archivi .wwpak usa i file in chiaro.
 resources =ResourceManager (base_dir =SOURCE_ROOT ,logger =log_message )
 
+# Wrapper di compatibilità: la risoluzione vive in engine.profiles.paths,
+# ma riceve il globale app_base_dir del modulo per rispettare i monkeypatch.
 def resolve_profiles_dir ():
-    candidates =[os .path .join (app_base_dir (),"profiles")]
-    if getattr (sys ,"frozen",False )and sys .platform =="darwin":
-        candidates .append (os .path .join (os .path .expanduser ("~"),"Library","Application Support","MathWizard","profiles"))
-    for cand in candidates :
-        try :
-            os .makedirs (cand ,exist_ok =True )
-            if os .access (cand ,os .W_OK ):
-                return cand
-        except OSError :
-            continue
-    return candidates [0]
+    return engine_profiles .resolve_profiles_dir (app_base_dir ())
 
 PROFILES_DIR =resolve_profiles_dir ()
 
@@ -1308,7 +1300,6 @@ class Game :
 
     def setup_profiles (self ):
         os .makedirs (PROFILES_DIR ,exist_ok =True )
-        idx_file =os .path .join (PROFILES_DIR ,"profiles.json")
         self .profile_cursor =0 
         self .profile_input =""
         self .profile_input_mode =False 
@@ -1329,25 +1320,14 @@ class Game :
 
         self .version ="1.5.22"
 
-        self .profiles =[]
-        self .current_profile =""
-        data =load_json_file (idx_file )
-        if isinstance (data ,dict ):
-            profiles =[]
-            for p in data .get ("profiles",[]):
-                p =sanitize_profile_name (p )
-                if p and os .path .isdir (os .path .join (PROFILES_DIR ,p )):
-                    profiles .append (p )
-            self .profiles =list (dict .fromkeys (profiles ))
-            current =sanitize_profile_name (data .get ("current",""))
-            self .current_profile =current if current in self .profiles else ""
+        self .profiles ,self .current_profile =engine_profiles .read_profile_index (PROFILES_DIR )
         self .ensure_profile_configs ()
         if self .current_profile in self .profiles :
             self .load_profile_config (self .current_profile )
             self .update_char_image ()
 
     def reset_profile_config (self ):
-        self .config_gender ="F"
+        self .config_gender =engine_profiles .DEFAULT_GENDER
         self .config_story_operation ="moltiplicazione"
         self .config_operation ="moltiplicazione"
         self .config_by_operation ={}
@@ -1393,20 +1373,17 @@ class Game :
         self .config_plus_mixed_ops ={"moltiplicazione":False ,"addizione":False ,"sottrazione":False ,"divisione":False }
         self .music_volume =20 
         self .sfx_volume =50 
-        self .profile_uuid =new_profile_uuid ()
+        self .profile_uuid =engine_profiles .new_profile_uuid ()
 
     def save_profiles (self ):
-        path =os .path .join (PROFILES_DIR ,"profiles.json")
-        save_json_file (path ,{"profiles":self .profiles ,"current":self .current_profile })
+        engine_profiles .save_profile_index (PROFILES_DIR ,self .profiles ,self .current_profile )
 
     def delete_current_profile (self ):
         nome =sanitize_profile_name (self .current_profile )
         if not nome or nome not in self .profiles :
             self .state =GAME_STATE_OPTIONS
             return 
-        prof_dir =os .path .join (PROFILES_DIR ,nome )
-        if os .path .isdir (prof_dir ):
-            shutil .rmtree (prof_dir )
+        engine_profiles .delete_profile_dir (PROFILES_DIR ,nome )
         self .profiles .remove (nome )
         getattr (self ,"_profile_gender_cache",{}).pop (nome ,None )
         self .current_profile =""
@@ -1442,8 +1419,11 @@ class Game :
                 return json .loads (resp .read ().decode ("utf-8")) 
 
     def profile_config_data (self ):
-        data ={
-        "gender":self .config_gender ,
+        data =engine_profiles .shared_settings_dict (
+        self .config_gender ,self .fullscreen ,self .window_mode ,
+        self .music_volume ,self .sfx_volume ,self .profile_uuid ,
+        )
+        data .update ({
         "story_operation":normalize_operation_name (self .config_story_operation ),
         "auto_timeout":self .auto_timeout ,
         "story_timeout_reduction":bool (self .story_timeout_reduction ),
@@ -1459,12 +1439,7 @@ class Game :
         "plus_mixed_operations":bool (self .config_plus_mixed_operations ),
         "plus_inequalities":bool (self .config_plus_inequalities ),
         "plus_mixed_ops":{normalize_operation_name (k ):bool (v )for k ,v in self .config_plus_mixed_ops .items ()},
-        "fullscreen":self .fullscreen ,
-        "window_mode":self .window_mode ,
-        "music_volume":self .music_volume ,
-        "effects_volume":self .sfx_volume ,
-        "uuid":self .profile_uuid ,
-        }
+        })
         for op in ["moltiplicazione","addizione","sottrazione","divisione"]:
             canonical =normalize_operation_name (op )
             data [canonical ]=dict (self .config_by_operation [op ])
@@ -1472,14 +1447,8 @@ class Game :
 
     def save_profile_config (self ,nome =None ):
         nome =nome or self .current_profile 
-        nome =sanitize_profile_name (nome )
-        if not nome :
-            return 
-        prof_dir =os .path .join (PROFILES_DIR ,nome )
-        os .makedirs (prof_dir ,exist_ok =True )
-        path =os .path .join (prof_dir ,"config.json")
-        save_json_file (path ,self .profile_config_data ())
-        getattr (self ,"_profile_gender_cache",{}).pop (nome ,None )
+        if engine_profiles .write_profile_config (PROFILES_DIR ,nome ,self .profile_config_data ()):
+            getattr (self ,"_profile_gender_cache",{}).pop (nome ,None )
 
     def ensure_profile_configs (self ):
         legacy_top ={
@@ -1495,17 +1464,9 @@ class Game :
         "plus_tre_operandi":"plus_three_operands",
         }
         by_op_keys =["story_progress","story_completed","initial_level_by_op","difficulty_position_by_op"]
-        try :
-            names =[nome for nome in os .listdir (PROFILES_DIR )
-                    if os .path .isdir (os .path .join (PROFILES_DIR ,nome ))
-                    and not nome .startswith (".")
-                    and sanitize_profile_name (nome )==nome ]
-        except OSError :
-            names =[]
-        for nome in sorted (names ):
+        for nome ,base in engine_profiles .iter_profile_configs (PROFILES_DIR ):
             try :
-                path =os .path .join (PROFILES_DIR ,nome ,"config.json")
-                base =load_json_file (path )
+                path =engine_profiles .profile_config_path (PROFILES_DIR ,nome )
                 if not isinstance (base ,dict ):
                     base ={}
                 normed ={}
@@ -1546,13 +1507,7 @@ class Game :
                 print (f"Warning: unable to align profile '{nome}': {e }")
 
     def load_profile_config (self ,nome ):
-        nome =sanitize_profile_name (nome )
-        if not nome :
-            return 
-        path =os .path .join (PROFILES_DIR ,nome ,"config.json")
-        if not os .path .exists (path ):
-            return 
-        data =load_json_file (path )
+        data =engine_profiles .read_profile_config (PROFILES_DIR ,nome )
         if not isinstance (data ,dict ):
             return 
         if any (key in data for key in ["moltiplicazione","addizione","sottrazione","divisione","multiplication","addition","subtraction","division"]):
@@ -1574,7 +1529,6 @@ class Game :
                 else :
                     self .config_by_operation [op ]["pool_c"]=list (self .config_by_operation [op ]["pool_b"])
                 self .config_by_operation [op ].update ({k :v for k ,v in raw .items ()if k not in ("pool_a","pool_b","pool_c","somma_massima")})
-            self .config_gender =data .get ("gender",data .get ("genere",self .config_gender ))
             self .config_story_operation =legacy_operation_name (data .get ("story_operation",data .get ("storia_operazione",self .config_story_operation )))
             self .auto_timeout =data .get ("auto_timeout",self .auto_timeout )
             il_by_op =data .get ("initial_level_by_op",data .get ("livello_iniziale_per_op",None ))
@@ -1604,9 +1558,6 @@ class Game :
                 if not self .story_completed [op ]and self .story_progress .get (op ,0 )>=self .num_story_levels :
                     self .story_completed [op ]=True 
             self .plus_unlocked =bool (data .get ("plus_unlocked",False ))
-            saved_uuid =data .get ("uuid")
-            if isinstance (saved_uuid ,str )and saved_uuid .strip ():
-                self .profile_uuid =saved_uuid .strip ()
             self .config_plus_missing_operand =bool (data .get ("plus_missing_operand",data .get ("plus_operando_mancante",False )))
             self .config_plus_three_operands =bool (data .get ("plus_three_operands",data .get ("plus_tre_operandi",False )))
             self .config_plus_mixed_operations =bool (data .get ("plus_mixed_operations",False ))
@@ -1620,18 +1571,7 @@ class Game :
                     if op in self .config_plus_mixed_ops and isinstance (v ,bool ):
                         self .config_plus_mixed_ops [op ]=v
             self .restore_initial_level () 
-            if "fullscreen"in data :
-                self .fullscreen =bool (data ["fullscreen"])
-            if "window_mode"in data and str (data ["window_mode"])in WINDOWED_SIZES :
-                self .window_mode =str (data ["window_mode"])
-            if "music_volume"in data :
-                self .music_volume =max (0 ,min (100 ,int (data ["music_volume"])))
-            if "effects_volume"in data :
-                self .sfx_volume =max (0 ,min (100 ,int (data ["effects_volume"])))
-            if "volume_musica"in data :
-                self .music_volume =max (0 ,min (100 ,int (data ["volume_musica"])))
-            if "volume_effetti"in data :
-                self .sfx_volume =max (0 ,min (100 ,int (data ["volume_effetti"])))
+            engine_profiles .apply_shared_settings (data ,self )
         else :
         # Legacy format
             self .config_gender =data .get ("genere",self .config_gender )
@@ -1653,10 +1593,10 @@ class Game :
             pass
 
     def sessions_path (self ):
-        nome =sanitize_profile_name (self .current_profile )or ".fallback"
-        prof_dir =os .path .join (PROFILES_DIR ,nome )
+        path =engine_profiles .session_log_path (PROFILES_DIR ,self .current_profile )
+        prof_dir =os .path .dirname (path )
         os .makedirs (prof_dir ,exist_ok =True )
-        return os .path .join (prof_dir ,"sessions.txt")
+        return path
 
     def reset_game_state (self ):
         self .mode ="auto"
@@ -4873,16 +4813,8 @@ class Game :
             cache =self ._profile_gender_cache ={}
         if nome in cache :
             return cache [nome ]
-        gender ="F"
-        path =os .path .join (PROFILES_DIR ,sanitize_profile_name (nome ),"config.json")
-        if os .path .exists (path ):
-            data =load_json_file (path )
-            if isinstance (data ,dict ):
-                g =data .get ("gender",data .get ("genere"))
-                if g in ("F","M"):
-                    gender =g 
-        cache [nome ]=gender 
-        return gender 
+        cache [nome ]=engine_profiles .read_profile_gender (PROFILES_DIR ,nome )
+        return cache [nome ]
 
     def _profile_thumb (self ,gender ,size =66 ):
         gender =gender if gender in ("F","M")else "F"
