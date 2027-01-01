@@ -202,8 +202,11 @@ class WWPakReader:
         size_stored = int(meta["size_stored"])
         blob = self._read_exact(self._header.data_offset + offset, size_stored, what=f"Blob {name}")
         nonce = bytes.fromhex(str(meta["nonce"]))
-        # il blob e' nonce || ciphertext+tag; il nonce e' gia' noto dai metadati
-        ciphertext = blob[len(nonce):]
+        # il blob e' nonce || ciphertext+tag: verifichiamo che il nonce
+        # ripetuto nel blob coincida con quello autenticato dall'indice.
+        if blob[: len(nonce)] != nonce:
+            raise WWPakIntegrityError(f"Nonce incoerente per {name}")
+        ciphertext = blob[len(nonce) :]
         stored_plain = decrypt_bytes(self._key, nonce, ciphertext, aad=entry_aad(name, meta))
 
         compression = str(meta["compression"])

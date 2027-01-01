@@ -23,3 +23,6 @@ MathWizard.ico
 # Log del gioco
 *.log
 *.log.old
+
+# Archivi cifrati generati localmente (tool di sviluppo)
+*.wwpak

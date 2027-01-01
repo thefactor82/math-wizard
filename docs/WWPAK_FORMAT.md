@@ -252,6 +252,43 @@ with WWPakReader("assets.wwpak", key=key) as pak:
 .venv\Scripts\python.exe -m wwpak.packer assets assets.wwpak --passphrase "..."
 ```
 
+## Integrazione nel gioco: Resource Manager
+
+`resource_manager.py` è l'interfaccia centralizzata usata da `math-wizard.py`:
+nessun chiamante di runtime apre più direttamente `graphics/`, `fonts/`,
+`music/` o `data/`. Le richieste usano **nomi logici** identici ai vecchi
+percorsi relativi, risolti nell'ordine:
+
+1. archivi specifici del mondo attivo (`add_world_archive` + `set_world`);
+2. archivi condivisi (`add_shared_archive`);
+3. fallback ai file fisici in chiaro (`allow_plain_fallback=True`, solo in
+   sviluppo/test, limitato ai prefissi `graphics`, `data`, `fonts`, `music`).
+
+API principali: `image`, `font`, `sound`, `music`, `json`, `bytes`, `exists`,
+`list_names`, `add_archive`/`add_shared_archive`/`add_world_archive`,
+`set_world`, `release`, `release_prefix`, `release_world`, `clear_cache`,
+`close`, `archives` e `stats`. Le risorse caricate sono memorizzate in cache
+per tipo/nome/parametri; `json` restituisce copie per evitare aliasing sui
+dati mutati dal gioco (es. `LEVELS`).
+
+### Chiave in sviluppo/test
+
+- `WWPAK_KEY_HEX` (variabile d'ambiente, **non** un file di configurazione):
+  chiave raw a 32 byte usata dal tool `tools/pack_math_wizard.py` e dal reader.
+- In assenza della variabile, `development_key_provider()` usa una chiave di
+  sviluppo **incorporata offuscata** in `resource_manager.py`
+  (`obfuscate_key` con maschera): serve solo per verificare il formato in
+  locale ed è chiaramente marcata come **non sicura per la produzione**.
+- La produzione richiederà una decisione separata (iniezione a build o
+  keystore di sistema); PyInstaller non è stato modificato in questa fase.
+
+### Tool di sviluppo
+
+```powershell
+.venv\Scripts\python.exe tools/pack_math_wizard.py   # genera build/math_wizard.wwpak (62 risorse)
+.venv\Scripts\python.exe tools/verify_wwpak.py       # confronto chiaro vs cifrato
+```
+
 ## Test
 
 `.venv\Scripts\python.exe -m pytest -q tests/test_wwpak.py` copre:

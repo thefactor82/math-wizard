@@ -15,6 +15,8 @@ import urllib .request
 from datetime import datetime 
 from collections import deque 
 from fractions import Fraction 
+import resource_manager 
+from resource_manager import ResourceManager 
 
 if sys .platform =="win32":
     try :
@@ -101,7 +103,11 @@ def install_exception_logging ():
     sys .excepthook =_excepthook
     def _thread_excepthook (args ):
         log_critical ("Eccezione non gestita in thread:\n"+"".join (traceback .format_exception (args .exc_type ,args .exc_value ,args .exc_traceback )))
-    threading .excepthook =_thread_excepthook
+    threading .excepthook =_thread_excepthook 
+
+# Interfaccia centralizzata per tutte le risorse del gioco (immagini, font,
+# musica, SFX, JSON). In assenza di archivi .wwpak usa i file in chiaro.
+resources =ResourceManager (base_dir =os .path .dirname (os .path .abspath (__file__ )),logger =log_message )
 
 def resolve_profiles_dir ():
     candidates =[os .path .join (app_base_dir (),"profiles")]
@@ -320,20 +326,8 @@ def make_placeholder_surface (size ,color =(80 ,80 ,90 )):
     surf .fill (color )
     return surf 
 
-def safe_load_image (path ,scale =None ,convert_alpha =True ):
-    try :
-        img =pygame .image .load (path )
-        if convert_alpha :
-            img =img .convert_alpha ()
-        else :
-            img =img .convert ()
-        if scale is not None :
-            if img .get_size ()!=scale :
-                img =pygame .transform .scale (img ,scale )
-        return img 
-    except (pygame .error ,OSError )as e :
-        print (f"Warning: unable to load image '{path }': {e }")
-        return make_placeholder_surface (scale if scale is not None else (100 ,100 ))
+def safe_load_image (name ,scale =None ,convert_alpha =True ):
+    return resources .image (name ,scale =scale ,convert_alpha =convert_alpha )
 
 def scale_to_fit (img ,box ):
     w ,h =img .get_size ()
@@ -976,28 +970,23 @@ def select_mixed_triple (reinforce_queue ,ops ,cfg_map ,prev =None ):
 
 
 LEVELS ={}
-for src in (data_path ,resource_path ):
-    levels_path =src ("data/levels.json")
-    if os .path .exists (levels_path ):
-        data =load_json_file (levels_path )
-        if isinstance (data ,dict ):
-            normalized_levels ={}
-            for raw_op ,entries in data .items ():
-                op_key =legacy_operation_name (raw_op )
-                if not isinstance (entries ,list ):
-                    continue 
-                normalized_levels [op_key ]=entries 
-            LEVELS =normalized_levels 
-            for op in LEVELS :
-                if not isinstance (LEVELS [op ],list ):
-                    continue 
-                for lv in LEVELS [op ]:
-                    lv ["pool_a"]=parse_pool (lv ["pool_a"])
-                    lv ["pool_b"]=parse_pool (lv ["pool_b"])
-                    lv .setdefault ("min_value",None )
-                    lv .setdefault ("max_value",None )
-        if LEVELS :
-            break 
+_levels_data =resources .json ("data/levels.json")
+if isinstance (_levels_data ,dict ):
+    normalized_levels ={}
+    for raw_op ,entries in _levels_data .items ():
+        op_key =legacy_operation_name (raw_op )
+        if not isinstance (entries ,list ):
+            continue 
+        normalized_levels [op_key ]=entries 
+    LEVELS =normalized_levels 
+    for op in LEVELS :
+        if not isinstance (LEVELS [op ],list ):
+            continue 
+        for lv in LEVELS [op ]:
+            lv ["pool_a"]=parse_pool (lv ["pool_a"])
+            lv ["pool_b"]=parse_pool (lv ["pool_b"])
+            lv .setdefault ("min_value",None )
+            lv .setdefault ("max_value",None )
 if not LEVELS :
     LEVELS ={"moltiplicazione":[],"addizione":[],"sottrazione":[],"divisione":[]}
 default_level ={"pool_a":[0 ,1 ,2 ,3 ,4 ,5 ,6 ,7 ,8 ,9 ],"pool_b":[0 ,1 ,2 ,3 ,4 ,5 ,6 ,7 ,8 ,9 ]}
@@ -1074,7 +1063,7 @@ class Game :
         self .fullscreen =True 
         self .window_mode ="1920x1080" 
         try :
-            icon =pygame .image .load (resource_path ("graphics/misc/icon.png"))
+            icon =resources .image ("graphics/misc/icon.png",convert =False )
             if not (icon .get_flags ()&pygame .SRCALPHA ):
                 icon =icon .convert_alpha ()
             pygame .display .set_icon (icon )
@@ -1136,41 +1125,37 @@ class Game :
         self .level_scene_before =None 
         self .level_scene_after =None 
 
-        self .font_title =pygame .font .Font (resource_path (FONT_PATH ),120 )
-        self .font_large =pygame .font .Font (resource_path (FONT_PATH ),72 )
-        self .font_medium =pygame .font .Font (resource_path (FONT_PATH ),48 )
-        self .story_font =pygame .font .Font (resource_path (FONT_PATH ),54 )
-        self .font_small =pygame .font .Font (resource_path (FONT_PATH ),36 )
-        self .font_input =pygame .font .Font (resource_path (FONT_PATH ),66 )
+        self .font_title =resources .font (FONT_PATH ,120 )
+        self .font_large =resources .font (FONT_PATH ,72 )
+        self .font_medium =resources .font (FONT_PATH ,48 )
+        self .story_font =resources .font (FONT_PATH ,54 )
+        self .font_small =resources .font (FONT_PATH ,36 )
+        self .font_input =resources .font (FONT_PATH ,66 )
         self .font_debug =pygame .font .Font (None ,22 )
-        self .font_num =pygame .font .Font (resource_path (FONT_PATH ),42 )
-        self .font_tiny =pygame .font .Font (resource_path (FONT_PATH ),26 )
-        self .font_log =pygame .font .Font (resource_path (FONT_PATH ),SESSION_LOG_FONT_SIZE )
+        self .font_num =resources .font (FONT_PATH ,42 )
+        self .font_tiny =resources .font (FONT_PATH ,26 )
+        self .font_log =resources .font (FONT_PATH ,SESSION_LOG_FONT_SIZE )
 
         self .load_resources ()
         self .setup_profiles ()
         self .music_loaded =False 
         self .music_files ={}
         for name in ("background",):
-            mp3_path =resource_path (os .path .join ("music",name +".mp3"))
-            if os .path .exists (mp3_path ):
-                self .music_files [name ]=mp3_path 
+            logical =f"music/{name}.mp3"
+            if resources .exists (logical ):
+                self .music_files [name ]=logical 
         self .level_tracks =[]
         for i in range (4 ):
-            mp3_path =resource_path (os .path .join ("music",f"level{i}.mp3"))
-            if os .path .exists (mp3_path ):
-                self .level_tracks .append (mp3_path )
+            logical =f"music/level{i}.mp3"
+            if resources .exists (logical ):
+                self .level_tracks .append (logical )
         self .music_files ["level"]=""
         self ._last_level_track_idx =-1 
         if "background"in self .music_files :
-            try :
-                pygame .mixer .music .load (self .music_files ["background"])
-                self .music_loaded =True
-            except pygame .error :
-                pass 
+            self .music_loaded =resources .music (self .music_files ["background"])
         self .reset_game_state ()
         self .update_available =False 
-        self .update_link_rect =None 
+        self .update_link_rect =None
         self .current_music ="background"
         self ._music_start_tick =0
         self .music_crossfade_target =None
@@ -1179,12 +1164,11 @@ class Game :
         self .sfx_volume =50 
         self .sfx ={}
         for name in ("zap","hit"):
-            sfx_path =resource_path (os .path .join ("music",name +".mp3"))
-            if os .path .exists (sfx_path ):
-                try :
-                    self .sfx [name ]=pygame .mixer .Sound (sfx_path )
-                except pygame .error :
-                    pass 
+            logical =f"music/{name}.mp3"
+            if resources .exists (logical ):
+                snd =resources .sound (logical )
+                if snd is not None :
+                    self .sfx [name ]=snd 
         threading .Thread (target =self .check_for_update ,daemon =True ).start ()
 
     def switch_music (self ,target ):
@@ -1279,10 +1263,10 @@ class Game :
     def setup_cursor (self ):
         try :
             import os 
-            path =resource_path (os .path .join ("graphics","misc","mouse.cur"))
-            if not os .path .exists (path ):
+            name ="graphics/misc/mouse.cur"
+            if not resources .exists (name ):
                 return 
-            surf =pygame .image .load (path )
+            surf =resources .image (name ,convert =False )
             if not (surf .get_flags ()&pygame .SRCALPHA ):
                 surf =surf .convert_alpha ()
             surf =pygame .transform .scale_by (surf ,1 )
@@ -1297,19 +1281,18 @@ class Game :
         self .char_w ,self .char_h =self .char_img .get_size ()
 
     def load_resources (self ):
-        self .bg =safe_load_image (resource_path ("graphics/backgrounds/village.png"),(CANVAS_WIDTH ,CANVAS_HEIGHT ),convert_alpha =False )
-        self .bg_menu =safe_load_image (resource_path ("graphics/misc/background_menu.png"),(CANVAS_WIDTH ,CANVAS_HEIGHT ),convert_alpha =False )
-        self .bg_options =safe_load_image (resource_path ("graphics/misc/background_options.png"),(CANVAS_WIDTH ,CANVAS_HEIGHT ),convert_alpha =False )
+        self .bg =safe_load_image ("graphics/backgrounds/village.png",(CANVAS_WIDTH ,CANVAS_HEIGHT ),convert_alpha =False )
+        self .bg_menu =safe_load_image ("graphics/misc/background_menu.png",(CANVAS_WIDTH ,CANVAS_HEIGHT ),convert_alpha =False )
+        self .bg_options =safe_load_image ("graphics/misc/background_options.png",(CANVAS_WIDTH ,CANVAS_HEIGHT ),convert_alpha =False )
 
         self .backgrounds ={"village":self .bg }
         self ._bg_files ={}
         self ._bg_names =[]
-        bg_dir =resource_path ("graphics/backgrounds")
-        if os .path .isdir (bg_dir ):
-            for fname in sorted (os .listdir (bg_dir )):
-                if fname .lower ().endswith ((".png",".jpg",".bmp")):
-                    stem =os .path .splitext (fname )[0 ]
-                    self ._bg_files [stem ]=os .path .join (bg_dir ,fname )
+        for name in resources .list_names ("graphics/backgrounds"):
+            if name .lower ().endswith ((".png",".jpg",".bmp")):
+                stem =os .path .splitext (os .path .basename (name ))[0 ]
+                if stem not in self ._bg_files :
+                    self ._bg_files [stem ]=name 
                     self ._bg_names .append (stem )
         self .game_bg =self .bg 
         self .story_next_bg =self .bg 
@@ -1317,18 +1300,18 @@ class Game :
         pw ,ph =900 ,1330 
         target_w =160 
         self .char_data ={}
-        for key ,path in [("F",resource_path ("graphics/players/playerf.png")),("M",resource_path ("graphics/players/playerm.png"))]:
-            idle_frames =self .load_spritesheet (path ,160 ,1 ,row =1 ,rows =2 ,cols =4 ,frame_offset =0 ,flip_x =False ,scale =False ,out_size =(410 ,440 ))
+        for key ,name in [("F","graphics/players/playerf.png"),("M","graphics/players/playerm.png")]:
+            idle_frames =self .load_spritesheet (name ,160 ,1 ,row =1 ,rows =2 ,cols =4 ,frame_offset =0 ,flip_x =False ,scale =False ,out_size =(410 ,440 ))
             frame0 =idle_frames [0 ].copy ()
             frame1 =pygame .transform .scale (frame0 ,(frame0 .get_width (),frame0 .get_height ()-2 ))
             self .idle_h =frame0 .get_height ()
             idle_frames =[frame0 ,frame1 ]
-            shake_frame =self .load_spritesheet (path ,160 ,1 ,row =1 ,rows =2 ,cols =4 ,frame_offset =1 ,flip_x =False ,scale =False ,out_size =(410 ,440 ))[0 ]
-            profile_img =self .load_spritesheet (path ,160 ,1 ,row =1 ,rows =2 ,cols =4 ,frame_offset =0 ,flip_x =False ,scale =False ,out_size =(410 ,440 ))[0 ]
-            hit_frame =self .load_spritesheet (path ,160 ,1 ,row =1 ,rows =2 ,cols =4 ,frame_offset =3 ,flip_x =False ,scale =False ,out_size =(410 ,440 ))[0 ]
-            charge_frame =self .load_spritesheet (path ,160 ,1 ,row =1 ,rows =2 ,cols =4 ,frame_offset =2 ,flip_x =False ,scale =False ,out_size =(410 ,440 ))[0 ]
+            shake_frame =self .load_spritesheet (name ,160 ,1 ,row =1 ,rows =2 ,cols =4 ,frame_offset =1 ,flip_x =False ,scale =False ,out_size =(410 ,440 ))[0 ]
+            profile_img =self .load_spritesheet (name ,160 ,1 ,row =1 ,rows =2 ,cols =4 ,frame_offset =0 ,flip_x =False ,scale =False ,out_size =(410 ,440 ))[0 ]
+            hit_frame =self .load_spritesheet (name ,160 ,1 ,row =1 ,rows =2 ,cols =4 ,frame_offset =3 ,flip_x =False ,scale =False ,out_size =(410 ,440 ))[0 ]
+            charge_frame =self .load_spritesheet (name ,160 ,1 ,row =1 ,rows =2 ,cols =4 ,frame_offset =2 ,flip_x =False ,scale =False ,out_size =(410 ,440 ))[0 ]
             self .char_data [key ]={"idle":idle_frames ,"profile":profile_img ,"hit":hit_frame ,"charge":charge_frame ,"shake":shake_frame }
-            run_frames =self .load_spritesheet (path ,160 ,4 ,row =0 ,rows =2 ,cols =4 ,frame_offset =0 ,flip_x =False ,scale =False ,out_size =(410 ,440 ))
+            run_frames =self .load_spritesheet (name ,160 ,4 ,row =0 ,rows =2 ,cols =4 ,frame_offset =0 ,flip_x =False ,scale =False ,out_size =(410 ,440 ))
             self .char_data [key ]["run"]=run_frames 
         self .char_img =self .char_data ["F"]["idle"][0 ]
         self .char_h =self .char_img .get_height ()
@@ -1347,20 +1330,20 @@ class Game :
         self .boss_data =None 
         self .boss_element ="water" 
 
-        self .heart_red =safe_load_image (resource_path ("graphics/misc/lives.png"),(53 ,53 ))
-        self .heart_grey =safe_load_image (resource_path ("graphics/misc/lives_lost.png"),(53 ,53 ))
+        self .heart_red =safe_load_image ("graphics/misc/lives.png",(53 ,53 ))
+        self .heart_grey =safe_load_image ("graphics/misc/lives_lost.png",(53 ,53 ))
 
-        self .logo =safe_load_image (resource_path ("graphics/misc/logo.png"),(CANVAS_WIDTH ,CANVAS_HEIGHT ))
-        self .gear_img =safe_load_image (resource_path ("graphics/misc/gear.png"),(66 ,66 ))
+        self .logo =safe_load_image ("graphics/misc/logo.png",(CANVAS_WIDTH ,CANVAS_HEIGHT ))
+        self .gear_img =safe_load_image ("graphics/misc/gear.png",(66 ,66 ))
 
-        self .git_icon =scale_to_fit (safe_load_image (resource_path ("graphics/misc/git.png"),None ),(45 ,45 ))
-        self .kofi_icon =scale_to_fit (safe_load_image (resource_path ("graphics/misc/kofi.png"),None ),(45 ,45 ))
+        self .git_icon =scale_to_fit (safe_load_image ("graphics/misc/git.png",None ),(45 ,45 ))
+        self .kofi_icon =scale_to_fit (safe_load_image ("graphics/misc/kofi.png",None ),(45 ,45 ))
 
-    def load_spritesheet (self ,path ,target_w ,frame_count ,row =0 ,rows =1 ,cols =None ,frame_offset =0 ,flip_x =True ,scale =True ,out_size =None ):
+    def load_spritesheet (self ,name ,target_w ,frame_count ,row =0 ,rows =1 ,cols =None ,frame_offset =0 ,flip_x =True ,scale =True ,out_size =None ):
         try :
-            sheet =pygame .image .load (path ).convert_alpha ()
+            sheet =resources .image (name ,convert_alpha =True )
         except (pygame .error ,OSError )as e :
-            print (f"Warning: unable to load sprite sheet '{path }': {e }")
+            print (f"Warning: unable to load sprite sheet '{name }': {e }")
             placeholder =make_placeholder_surface ((target_w ,target_w ))
             return [placeholder ]*frame_count 
         if flip_x :
@@ -1387,9 +1370,9 @@ class Game :
             return self .bg 
         surf =self .backgrounds .get (name )
         if surf is None :
-            path =self ._bg_files .get (name )
-            if path :
-                surf =safe_load_image (path ,(CANVAS_WIDTH ,CANVAS_HEIGHT ),convert_alpha =False )
+            logical =self ._bg_files .get (name )
+            if logical :
+                surf =safe_load_image (logical ,(CANVAS_WIDTH ,CANVAS_HEIGHT ),convert_alpha =False )
                 self .backgrounds [name ]=surf 
         return surf 
 
@@ -1397,11 +1380,11 @@ class Game :
         element =STORY_ELEMENTS .get (self .config_story_operation ,"water")
         if self .boss_data is not None and self .boss_element ==element :
             return self .boss_data 
-        boss_path =resource_path ("graphics/monsters/monster_%s.png"%element )
-        if os .path .exists (boss_path ):
-            boss_walk =self .load_spritesheet (boss_path ,585 ,2 ,row =0 ,rows =2 ,cols =2 ,frame_offset =0 ,flip_x =False )
-            boss_hit =self .load_spritesheet (boss_path ,585 ,1 ,row =1 ,rows =2 ,cols =2 ,frame_offset =0 ,flip_x =False )[0 ]
-            boss_defeated =self .load_spritesheet (boss_path ,585 ,1 ,row =1 ,rows =2 ,cols =2 ,frame_offset =1 ,flip_x =False )[0 ]
+        boss_name ="graphics/monsters/monster_%s.png"%element 
+        if resources .exists (boss_name ):
+            boss_walk =self .load_spritesheet (boss_name ,585 ,2 ,row =0 ,rows =2 ,cols =2 ,frame_offset =0 ,flip_x =False )
+            boss_hit =self .load_spritesheet (boss_name ,585 ,1 ,row =1 ,rows =2 ,cols =2 ,frame_offset =0 ,flip_x =False )[0 ]
+            boss_defeated =self .load_spritesheet (boss_name ,585 ,1 ,row =1 ,rows =2 ,cols =2 ,frame_offset =1 ,flip_x =False )[0 ]
             self .boss_data ={"walk":boss_walk ,"hit":boss_hit ,"defeated":boss_defeated }
             self .boss_element =element 
         return self .boss_data 
@@ -1410,10 +1393,10 @@ class Game :
         monster =self .monsters .get (idx )
         if monster is not None :
             return monster 
-        path =resource_path ("graphics/monsters/monster%d.png"%idx )
-        if os .path .exists (path ):
-            frames =self .load_spritesheet (path ,300 ,4 ,row =0 ,rows =2 ,cols =4 )
-            hit =self .load_spritesheet (path ,300 ,1 ,row =1 ,rows =2 ,cols =4 ,frame_offset =3 )[0 ]
+        name ="graphics/monsters/monster%d.png"%idx 
+        if resources .exists (name ):
+            frames =self .load_spritesheet (name ,300 ,4 ,row =0 ,rows =2 ,cols =4 )
+            hit =self .load_spritesheet (name ,300 ,1 ,row =1 ,rows =2 ,cols =4 ,frame_offset =3 )[0 ]
             monster ={"frames":frames ,"hit":hit ,"idx":idx }
         else :
             placeholder =make_placeholder_surface ((100 ,100 ))
@@ -1566,14 +1549,9 @@ class Game :
         self .wrong_questions =[]
 
         self .story_entries =[]
-        for src in (data_path ,resource_path ):
-            story_path =src ("data/story.json")
-            if os .path .exists (story_path ):
-                data =load_json_file (story_path )
-                if isinstance (data ,list ):
-                    self .story_entries =data 
-                if self .story_entries :
-                    break 
+        _story_data =resources .json ("data/story.json")
+        if isinstance (_story_data ,list ):
+            self .story_entries =_story_data 
         self .story_idx =0 
         self .num_story_levels =sum (1 for e in self .story_entries if normalize_story_entry (e ) .get ("type")=="level")
 
@@ -2160,14 +2138,8 @@ class Game :
         self .challenge_total =opts [(idx +step )%len (opts )]
 
     def start_challenge (self ):
-        entries =[]
-        for src in (data_path ,resource_path ):
-            path =src ("data/challenge.json")
-            if os .path .exists (path ):
-                loaded =load_json_file (path )
-                if isinstance (loaded ,list )and loaded :
-                    entries =loaded 
-                    break
+        _challenge_data =resources .json ("data/challenge.json")
+        entries =_challenge_data if isinstance (_challenge_data ,list )and _challenge_data else []
         if not entries :
             entries =[{"type":"level","background":"arena","monsters":list (range (1 ,12 )),"flying":[9 ,10 ,11 ]}]
         chosen_operation =self .challenge_operation 
@@ -2279,9 +2251,9 @@ class Game :
         self .leaderboard_rows =[]
         self .leaderboard_error =""
         self .leaderboard_loading =True
-        bg_path =resource_path ("graphics/misc/background_challenge.png")
-        if os .path .exists (bg_path ):
-            self .leaderboard_bg =safe_load_image (bg_path ,(CANVAS_WIDTH ,CANVAS_HEIGHT ),convert_alpha =False )
+        bg_name ="graphics/misc/background_challenge.png"
+        if resources .exists (bg_name ):
+            self .leaderboard_bg =safe_load_image (bg_name ,(CANVAS_WIDTH ,CANVAS_HEIGHT ),convert_alpha =False )
         else :
             self .leaderboard_bg =self ._get_bg ("arena")or self .bg
         self .set_state (GAME_STATE_LEADERBOARD ,reset_scene =True )
@@ -2605,12 +2577,12 @@ class Game :
                 if obj_file .startswith ("pendant"):
                     element =STORY_ELEMENTS .get (self .config_story_operation ,"water")
                     obj_file ="pendant_%s.png"%element 
-                    obj_img =safe_load_image (resource_path (os .path .join ("graphics","misc",obj_file )))
+                    obj_img =safe_load_image ("graphics/misc/"+obj_file )
                     ow ,oh =obj_img .get_size ()
                     s =1.2
                     obj_img =pygame .transform .scale (obj_img ,(max (1 ,int (ow *s )),max (1 ,int (oh *s ))))
                 else :
-                    obj_img =safe_load_image (resource_path (os .path .join ("graphics","misc",obj_file )))
+                    obj_img =safe_load_image ("graphics/misc/"+obj_file )
                     ow ,oh =obj_img .get_size ()
                     if oh >450 :
                         s =450 /oh 
@@ -2636,7 +2608,7 @@ class Game :
     def load_npc_scene (self ,scene ):
         self .scene_data =scene 
         self .scene_npcs =[]
-        npc_dir =resource_path ("graphics/npcs")
+        npc_dir ="graphics/npcs"
         ref_h =self .char_h if hasattr (self ,"char_h")and self .char_h else 146 
         def fit (frames ):
             out =[]
@@ -2650,11 +2622,11 @@ class Game :
         for i ,n in enumerate (scene .get ("npcs",[])):
             sheet_name =n .get ("sheet")
             if sheet_name :
-                sheet_path =os .path .join (npc_dir ,sheet_name if sheet_name .lower ().endswith (".png")else sheet_name +".png")
+                sheet_path =npc_dir +"/"+(sheet_name if sheet_name .lower ().endswith (".png")else sheet_name +".png")
                 walk =fit (self .load_spritesheet (sheet_path ,100 ,4 ,row =0 ,rows =2 ,cols =4 ,frame_offset =0 ,flip_x =False ,scale =False ))
                 poses =fit (self .load_spritesheet (sheet_path ,100 ,4 ,row =1 ,rows =2 ,cols =4 ,frame_offset =0 ,flip_x =False ,scale =False ))
             else :
-                poses =fit ([safe_load_image (os .path .join (npc_dir ,fname ))for fname in n .get ("frames",[])])
+                poses =fit ([safe_load_image (npc_dir +"/"+fname )for fname in n .get ("frames",[])])
                 walk =poses [:4 ]if len (poses )>=4 else poses 
             if not poses :
                 continue 
@@ -4476,8 +4448,7 @@ class Game :
                 if not getattr (self ,'_crossfade_swapped',False ):
                     target =self .music_crossfade_target
                     try :
-                        pygame .mixer .music .load (self .music_files [target ])
-                        pygame .mixer .music .play (1 if target =="level"else -1 )
+                        resources .music (self .music_files [target ],loops =1 if target =="level"else -1 )
                     except pygame .error :
                         pass
                     self .current_music =target
@@ -4496,8 +4467,7 @@ class Game :
             self ._last_level_track_idx =idx
             self .music_files ["level"]=self .level_tracks [idx]
             try :
-                pygame .mixer .music .load (self .music_files ["level"])
-                pygame .mixer .music .play (1 )
+                resources .music (self .music_files ["level"],loops =1 )
                 pygame .mixer .music .set_volume (self .music_volume /100 )
             except pygame .error :
                 pass
@@ -5432,7 +5402,7 @@ class Game :
                 if not hasattr (self ,"_pendant_imgs"):
                     self ._pendant_imgs ={}
                 if self ._pendant_imgs .get (element )is None :
-                    img =safe_load_image (resource_path (os .path .join ("graphics","misc","pendant_%s.png"%element )))
+                    img =safe_load_image ("graphics/misc/pendant_%s.png"%element )
                     self ._pendant_imgs [element ]=scale_to_fit (img ,(100 ,100 ))
                 pin =self ._pendant_imgs [element ]
                 self .screen .blit (pin ,pin .get_rect (midleft =(bar_x +bar_w +140 ,y +bar_h //2 )))
@@ -6853,25 +6823,14 @@ class Game :
 
     def _restore_story (self ):
         self .story_entries =[]
-        for src in (data_path ,resource_path ):
-            story_path =src ("data/story.json")
-            if os .path .exists (story_path ):
-                data =load_json_file (story_path )
-                if isinstance (data ,list ):
-                    self .story_entries =data 
-                if self .story_entries :
-                    break 
+        _story_data =resources .json ("data/story.json")
+        if isinstance (_story_data ,list ):
+            self .story_entries =_story_data 
         self .num_story_levels =sum (1 for e in self .story_entries if normalize_story_entry (e ) .get ("type")=="level")
 
     def start_tutorial (self ):
-        entries =[]
-        for src in (data_path ,resource_path ):
-            path =src ("data/tutorial.json")
-            if os .path .exists (path ):
-                loaded =load_json_file (path )
-                if isinstance (loaded ,list )and loaded :
-                    entries =loaded 
-                    break 
+        _tutorial_data =resources .json ("data/tutorial.json")
+        entries =_tutorial_data if isinstance (_tutorial_data ,list )and _tutorial_data else []
         if not entries :
             self .state =GAME_STATE_MENU
             return 
@@ -6948,9 +6907,9 @@ class Game :
         self .celebration_start =pygame .time .get_ticks ()
         self ._celeb_pendant_imgs ={}
         for element in STORY_ELEMENTS .values ():
-            img =safe_load_image (resource_path (os .path .join ("graphics","misc","pendant_%s.png"%element )))
+            img =safe_load_image ("graphics/misc/pendant_%s.png"%element )
             self ._celeb_pendant_imgs [element ]=scale_to_fit (img ,(130 ,130 ))
-        big =safe_load_image (resource_path (os .path .join ("graphics","misc","pendant.png")))
+        big =safe_load_image ("graphics/misc/pendant.png")
         self ._celeb_pendant_big =scale_to_fit (big ,(200 ,200 ))
         try :
             pygame .mixer .music .set_volume (self .music_volume /100 )
@@ -7385,7 +7344,7 @@ class Game :
                 font_cache =self ._session_log_fonts ={}
             def _session_font (size ):
                 if size not in font_cache :
-                    font_cache [size ]=self .font_log if size ==SESSION_LOG_FONT_SIZE else pygame .font .Font (resource_path (FONT_PATH ),size )
+                    font_cache [size ]=self .font_log if size ==SESSION_LOG_FONT_SIZE else resources .font (FONT_PATH ,size )
                 return font_cache [size ]
             for s in sessioni :
                 font ,disp =fit_session_line (s ,max_w ,_session_font ,SESSION_LOG_FONT_SIZE ,SESSION_LOG_MIN_FONT_SIZE )
@@ -7475,7 +7434,7 @@ class Game :
         if font_cache is None :
             font_cache =self ._session_log_fonts ={}
         if size not in font_cache :
-            font_cache [size ]=self .font_log if size ==SESSION_LOG_FONT_SIZE else pygame .font .Font (resource_path (FONT_PATH ),size )
+            font_cache [size ]=self .font_log if size ==SESSION_LOG_FONT_SIZE else resources .font (FONT_PATH ,size )
         return font_cache [size ]
 
     def draw_session_log (self ):

@@ -21,10 +21,10 @@ Dalla radice del repository:
 .venv\Scripts\python.exe -m pytest -v --tb=short
 ```
 
-Su macOS/Linux: `python3 -m pytest -q` (serve `pytest` e `pygame`, già presenti
-in `.venv` su questo repository). **Non sono state aggiunte dipendenze** e non
-sono stati introdotti `pytest.ini`, `pyproject.toml` o nuovi workflow: i comandi
-restano manuali e i workflow `.github/workflows/build-*.yml` sono invariati.
+Su macOS/Linux: `python3 -m pytest -q` (serve `pytest`, `pygame` e `cryptography`
+per i test WWPAK/Resource Manager). È stata aggiunta la sola dipendenza
+`cryptography` (necessaria per AES-256-GCM/scrypt), senza modificare
+`pytest.ini`, `pyproject.toml` o i workflow `.github/workflows/build-*.yml`.
 
 ## Isolamento
 
@@ -56,6 +56,8 @@ da `test_startup_logging.py` vengono ripristinati tramite `monkeypatch`.
 | `tests/test_profile_json.py` | `load_json_file`/`save_json_file`, round-trip di `profile_config_data`/`save_profile_config`/`load_profile_config`, allineamento chiavi legacy (`ensure_profile_configs`), indice `profiles.json`, `delete_current_profile`, `sessions_path`, `resolve_profiles_dir` |
 | `tests/test_progression_and_stats.py` | `reset_game_state`, `check_answer` (corretta/errata/premio vite), `handle_timeout`, `_story_timeout_would_drop`, `_advance_level_complete`, difficulà e progressione, `save_session`/`load_sessions` per tutte le modalità, `build_challenge_report`, integrazione headless profilo → config → sessione → parser |
 | `tests/test_session_format.py` | `parse_session_line` e `fit_session_line` (con font fittizio, senza GUI) |
+| `tests/test_wwpak.py` | formato `.wwpak`: round-trip, integrità, chiavi errate, corruzione, versioni, chiave offuscata, caricamento Pygame da memoria |
+| `tests/test_resource_manager.py` | fallback in chiaro, archivi condivisi/per mondo con namespace, cache e rilascio, errori e log, equivalenza pixel/audio/JSON tra file fisici e `.wwpak` |
 | `tests/test_three_operands.py`, `test_inequalities.py`, `test_story_timeout*.py`, `test_state_helpers.py`, `test_addition_config.py`, `test_session_lines.py`, `test_session_log_screen.py`, `test_fade_alpha.py`, `test_menu_profile_thumbnail.py`, `test_profile_select_thumbnails.py`, `test_leaderboard_friendly.py`, `test_startup_logging.py`, `test_macos_canvas_scale.py` | suite preesistente (91 test), ora isolata |
 
 **Test di integrazione eseguibili senza GUI** (nessuna finestra, nessun gioco
@@ -69,11 +71,25 @@ Per principio **non vengono automatizzate tutte le interazioni GUI**: il ciclo
 eventi mouse/tastiera, la navigazione dei menu, il tutorial, le scene narrative,
 i boss, l'audio e il punteggio/challenge live restano verificati manualmente.
 
+## Verifica risorse in chiaro vs `.wwpak`
+
+Tool di sviluppo (nessuna modifica a build/PyInstaller):
+
+```powershell
+.venv\Scripts\python.exe tools/pack_math_wizard.py   # crea build/math_wizard.wwpak
+.venv\Scripts\python.exe tools/verify_wwpak.py       # confronto pixel/audio/JSON
+```
+
+`verify_wwpak.py` carica le risorse tramite `Game.load_resources()` e le API
+del Resource Manager in modalità file in chiaro e con archivio cifrato (fallback
+disattivato), confrontando byte per byte Surface, font, SFX, musica, JSON ed
+elenco risorse: **identità confermata (0 differenze)** sui 62 asset attuali.
+
 ## Stato della suite (esecuzione corrente)
 
-- `137 passed, 0 failed` (91 preesistenti + 46 aggiunti).
-- Verifica su clone pulito di `HEAD` con la cartella `tests/` aggiornata e
-  **senza** `profiles/` locale: `137 passed, 0 failed`.
+- `159 passed, 0 failed` (91 preesistenti + 46 di isolamento/logica + 14 WWPAK + 8 Resource Manager).
+- Verifica su clone pulito di `HEAD` con la sola cartella `tests/` aggiornata e
+  **senza** `profiles/` locale: `137 passed, 0 failed` (prima dell'introduzione di WWPAK/Resource Manager).
 
 ## Problemi pre-esistenti e limiti noti
 
