@@ -17,6 +17,8 @@ from collections import deque
 from fractions import Fraction 
 import resource_manager 
 from resource_manager import ResourceManager 
+import engine .resources .paths as engine_paths 
+from engine .resources .paths import SOURCE_ROOT 
 
 # Moduli del motore comune (primo batch di modularizzazione). I nomi sono
 # re-esportati qui per mantenere compatibili entry point, test e monkeypatch.
@@ -59,13 +61,13 @@ if sys .platform =="win32":
     except Exception :
         pass 
 
+# Wrapper di compatibilità per i percorsi: la logica vive in engine.resources.paths;
+# data_path usa il globale app_base_dir del modulo per rispettare i monkeypatch.
 def resource_path (relative ):
-    return os .path .join (getattr (sys ,'_MEIPASS',os .path .dirname (os .path .abspath (__file__ ))),relative )
+    return engine_paths .resource_path (relative )
 
 def app_base_dir ():
-    if getattr (sys ,'frozen',False )and sys .platform =="darwin"and os .path .basename (os .path .dirname (os .path .dirname (sys .executable )))=="Contents":
-        return os .path .normpath (os .path .join (os .path .dirname (sys .executable ),"..","..",".."))
-    return os .path .dirname (sys .executable )if getattr (sys ,'frozen',False )else os .path .dirname (os .path .abspath (__file__ ))
+    return engine_paths .app_base_dir ()
 
 def data_path (relative ):
     return os .path .join (app_base_dir (),relative )
@@ -92,7 +94,7 @@ def install_exception_logging ():
 
 # Interfaccia centralizzata per tutte le risorse del gioco (immagini, font,
 # musica, SFX, JSON). In assenza di archivi .wwpak usa i file in chiaro.
-resources =ResourceManager (base_dir =os .path .dirname (os .path .abspath (__file__ )),logger =log_message )
+resources =ResourceManager (base_dir =SOURCE_ROOT ,logger =log_message )
 
 def resolve_profiles_dir ():
     candidates =[os .path .join (app_base_dir (),"profiles")]
